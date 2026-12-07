@@ -199,7 +199,7 @@ made and still needs his word; the results layer runs in the existing `.venv`.
 the second viewers are not.
 
 ```
-.venv/Scripts/python.exe -m scripts.eval_tables data/reference/review/exports/2026-12-07T161906Z --source gs://ssggsm-seva-review-dev-exports/exports/2026-12-07T161906Z
+.venv/Scripts/python.exe -m scripts.eval_tables data/reference/review/exports/2026-12-07T161906Z --source gs://ssggsm-seva-review-dev-exports/exports/2026-12-07T161906Z --count-unknown-as-heard
 ```
 
 Tables are in `data/reference/review/eval/2026-12-07T161906Z/`. The stop rows add up to the
@@ -226,8 +226,9 @@ import's results for all ten lectures; the build refuses otherwise.
 
 **Still Mukul's to decide:**
 
-- **Count `unknown` stops under the language heard?** Built as a switch,
-  `--count-unknown-as-heard`, off. On, 1,598 stops move: English lecturer's words 17,277 to
+- **Count `unknown` stops under the language heard: decided yes on 8 December (2c), and the
+  tables are rebuilt that way.** It is the switch `--count-unknown-as-heard`, still off by
+  default in the code. With it, 1,598 stops move: English lecturer's words 17,277 to
   23,611 and errors 1,086 to 1,340; Sanskrit 1,351 to 1,802 words; Bengali 236 to 688. At these
   stops the reviewer saw one text, ElevenLabs's.
 - **The trial ids** (`mukul`, `mukul-dualite`): `TRIAL_IDS_CONFIRMED` is False in the code.
@@ -280,10 +281,22 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
 3. **The review app** (`review-assistance`; not changed from here). The list and the nudge. A
    note for that session was handed to Mukul on 8 December.
 
-**Still Mukul's to decide** (asked on 8 December with the context; not yet answered):
+**Decided by Mukul on 8 December** (both asked with their context; his answer to the pair was
+"yes"):
 
-- Count an `unknown` stop under the language heard (the switch in 2b).
-- Keep the 57 never-played stops out of the figures, in their own count.
+- **Count an `unknown` stop under the language the reviewer heard.** This is the switch in 2b,
+  `--count-unknown-as-heard`. The tables in `data/reference/review/eval/2026-12-07T161906Z/`
+  were rebuilt with it on, on 8 December, from commit `e3774f1`: the manifest's rule
+  `unknown_stops_counted_as_heard` is true, and the tables have 49 lecture rows in 7 languages.
+  A first rebuild from the discussion chat did not run, because `scripts/eval_tables.py` did
+  not parse at 01:39 that night: an edit in the build chat had broken lines 96 to 98. It was
+  repaired and committed within minutes. The switch is still off by default in the code;
+  making it the default is not done.
+- **Keep a stop nobody played out of the figures, in its own count**, and send it back to the
+  same reviewer to listen. 57 stops today. Not built.
+
+**Still Mukul's to decide:**
+
 - Whether a "not the lecturer" answer is exempt from the language rule (31 of the 344).
 
 ## 2d. Update, 8 December 2026: the clips, and how the rest is divided
