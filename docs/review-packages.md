@@ -103,11 +103,40 @@ day. This replaces "lectures 11–20 wait until ten lectures have been reviewed 
 revised" (22 November, below) for these ten; a revision now applies to later lectures, or adds
 stops through a later version.
 
-The other eight wait only for ElevenLabs: they need about 35,300 credits (7.35 hours at 80 a
-minute), and on 7 December `.env.local` held only free accounts. Pooling free accounts is against
-ElevenLabs' policy (section 12).
+Lectures 13 to 19, the same day. The other eight had no ElevenLabs transcript. Pooling free
+accounts is against ElevenLabs' policy (section 12), so Mukul bought the ElevenAPI Starter plan
+(API, not Creative: 40,000 credits a month) and its key went into `.env.local` as
+`ELEVENLABS_API_KEY_PAID`. `scripts.hosted_run` sent all eight with `scribe_v2` and the same 50
+keyterms as before, so that all twenty lectures measure one system. The first lecture was sent
+alone and its cost read from `/v1/usage/character-stats` before the rest went: the eight drew
+**9,190 credits for 441.2 minutes, 20.8 a minute**, against the 80 a minute measured on a free
+account in September (the runner's `CREDITS_PER_MINUTE` is that older figure, so its budget check
+is now four times too cautious on this account). Built from commit `67c5ade` with
+`--every-agreed-piece` and uploaded on 7 December 2026:
 
-On 23 November all ten of these lectures passed the timing check: the builder's timing rules hold, and the decoded audio length
+| Published to `gs://ssggsm-seva-media/packages/…/v1.json` | Stops | SHA-256 |
+|---|---:|---|
+| `sb-8-16-26-30-vedic-proof-is-the-real-proof-bhubaneswar` | 964 | `1b87676a4235e1553a4998a5b2b32e8ecc74ccbad305c7580727e694e464074c` |
+| `special-class-glorification-of-srila-haridas-thakur-bhubaneswar` | 820 | `40eddaa4d208a72c36a3bb123957e0bcef4b1fa631e3034b81d6725678eda330` |
+| `sb-8-16-33-39-definition-of-shastriya-shraddha-and-laukika-shraddha-bhubaneswar` | 1,176 | `28936f1c7bdc7b1b7767e8e05042266058d443958c3151b4829945637758a18e` |
+| `i-and-mine-and-namabhasa-stage` | 1,135 | `452d1133262eda302d89b03431f304b2b85ade2a3fdaee8865b0c83882a74fb9` |
+| `sb-4-2-29-difference-between-lord-vishnu-lord-shiva-and-lord-brahma-singapore` | 1,776 | `530ec7299456717e6e22a8f66323d8cd5891a2b90c7f36d476bf333bfb78a2b3` |
+| `sb-1-19-36-mahaprabhu-s-teachings-chanting-hare-krishna-is-soul-s-crying-denver` | 2,138 | `68207d756b2d8b6ac56c7f731e4931c7a425531c80edededd6482d6ebcfcf666` |
+| `cc-adi-lila-11-14-15-radharani-s-mood-as-citrajalpa-bhubaneswar` | 2,773 | `146bcc04f11e56d66b346a572b4118a81687c732d14cd29eed3082857af4b7d2` |
+
+Together 10,782 stops: 7,427 English, 1,709 Sanskrit, 99 Bengali and 1,547 `unknown`, and about
+22 hours of clips. Placement ratios 1.05 to 1.22. Like lectures 6 to 10 they hold no verse
+checks: `verse-runs.json` was only ever run on the first three. Nine stops across the nine
+lectures of 7 December ask about more than 15 s of audio, the longest 44.7 s (Cc. Ādi 11.14–15,
+stop 0689); one published earlier does too (Cc. Ādi 4.231–233, 16.0 s).
+
+**SB 8.9.26 is refused by the placement check** and not published
+(`sb-8-9-26-the-custodian-and-the-security-guard-bhubaneswar`, ratio **1.70** against the 1.5
+gate): its published words lie in the wrong places, so its stops would play the wrong audio. It is
+the first lecture to fall between the sound lectures (1.00–1.23) and the two broken ones (2.11,
+5.64) behind the gate in `AGENTS.md`. Not investigated yet.
+
+History, 23 November: all ten of these lectures passed the timing check: the builder's timing rules hold, and the decoded audio length
 matches the aligner's. The placement check needs ElevenLabs' words, so on 23 November it had run
 on only two of the ten: the evening darshan on taṭastha-śakti
 (`evening-darshan-manifestation-of-the-material-world-is-from-tatastha-shakti-bhubaneswar`,
