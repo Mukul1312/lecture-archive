@@ -1,0 +1,613 @@
+"""The results tables of the evaluation: one row per stop, per lecture and language, per language.
+
+    .venv/Scripts/python.exe -m scripts.eval_tables                    # the newest local export
+    .venv/Scripts/python.exe -m scripts.eval_tables data/reference/review/exports/<folder>
+
+It writes four files to `data/reference/review/eval/<export>/` (git-ignored): `stops.jsonl`,
+`lectures.jsonl`, `languages.json` and `manifest.json`. Every screen of the evaluation reads these
+and counts nothing itself (plan of 29 November 2026, section 4).
+
+**Built on the tested import.** Each lecture goes through `review_import.import_lecture` first, so
+an export that fails the import's checks is refused here too. The stop rows are then added up and
+compared with the import's own results, language by language; tables that do not add up to them
+are refused, never written.
+
+**Three places a settled stop can count** (`counts_in` on a stop row):
+
+- `lecturer`: the lecturer's words, checked by a person. Only these feed a rate.
+- `not-lecturer`: the reviewer said the words are another person's, noise or singing. The import
+  settles such a stop as empty text and charges every ElevenLabs word there as an extra word,
+  which reads other people's speech, written down correctly, as invention. So these stops have
+  their own columns and stay outside the lecturer's figures (Mukul, 7 December 2026).
+- `timing-in-doubt`: the stop is on the list of stops whose clip may not play the words it asks
+  about, so its answer may be about other words. It and its answer stay out of the lecturer's
+  figures, whatever the answer was (Mukul, 7 December 2026).
+
+`words_heard`, `el_errors` and `pub_errors` on a lecture row are the import's totals over all
+three, so they can be checked against the results files. The `lecturer_` columns are what a rate
+may rest on.
+
+**One definition of an error.** `el_errors` is the import's count: wrong, missing and extra words
+with a romanisation a reader accepts forgiven. `el_errors_strict` is the scorer's count with
+nothing forgiven, and `el_wrong`, `el_missing`, `el_extra` split the strict errors three ways by
+the cheapest alignment (`scripts.word_errors`). The scorer's alignment is not the cheapest one, so
+the two strict counts can differ; the manifest's `counters_disagree` is the number of stops where
+they do. `el_letter_errors` counts folded letters: a diacritic dropped is not an error there.
+
+**Which language a stop counts under** (`counted_as`) is the import's rule: the package's label,
+or `mixed` when the answer that counts heard it as mixed. Where only ElevenLabs has words the
+package cannot name a language and labels the stop `unknown`. `--count-unknown-as-heard` counts
+such a stop under the language its reviewer named. That is off unless asked for, because it is
+Mukul's decision, and the manifest records which way a set of tables was built.
+
+**Trial.** `trial` is the import's word for the whole export. `trial_answer` is worked out stop by
+stop from the id of the answer that counts: the owner's trial runs of the app. The list of trial
+ids is `TRIAL_IDS`, proposed by the review app's side and **not yet confirmed by Mukul**.
+
+**No pooled accuracy.** A lecture row holds one rate, the lecturer's, and only from
+`review_import.MIN_WORDS` words up. `languages.json` holds counts and the reason it has no figure.
+
+`confidence_min` and `confidence_mean` are ElevenLabs's own `p` for its words in the stop, as its
+file holds it: a log-probability, 0 for certain and never above 0.
+"""
+
+import argparse
+import hashlib
+import json
+import sys
+from bisect import bisect_left
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.review_contract import APPLIED, read_items
+from scripts.review_findings import classify
+from scripts.review_import import (EXPORTS, LANGUAGES, MIN_WORDS, checked_words, import_lecture,
+                                   is_trial, tokens, version_errors)
+from scripts.review_package import OUT as PACKAGES, REPO, git
+from scripts.transcript_accuracy import score
+from scripts.word_errors import letter_errors, rate, split
+
+FORMAT = "eval-tables/0.1"
+EVAL = REPO / "data/reference/review/eval"
+HOSTED = REPO / "data/reference/analysis/hosted/elevenlabs"
+TIMING_IN_DOUBT = REPO / "data/reference/review/timing-in-doubt-2026-12-07.tsv"
+# The owner's trial accounts, as the review app's side listed them on 7 December 2026.
+TRIAL_IDS = ("mukul", "mukul-dualite")
+TRIAL_IDS_CONFIRMED = False         # Mukul has not confirmed the list
+DONE = ("answered", "checked", "settled")
+INDIC = ("sanskrit", "bengali")
+# The code that decides what the tables say. A table is traced to these files by their bytes.
+CODE_FILES = ("scripts/eval_tables.py", "scripts/word_errors.py", "scripts/review_import.py",
+              "scripts/review_contract.py", "scripts/review_findings.py",
+              "scripts/transcript_accuracy.py")
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def counted_language(label: str, heard: str | None, unknown_as_heard: bool) -> str:
+    """The language a settled stop counts under; `heard` is what its counting answer named."""
+    if heard == "mixed":
+        return "mixed"
+    if unknown_as_heard and label == "unknown" and heard:
+        return heard
+    return label
+
+
+def indic_index(words: list[dict]):
+    """A function from a stop to its distance, in transcript words, from Sanskrit or Bengali."""
+    indic = [k for k, word in enumerate(words) if word["language"] in INDIC]
+    own: dict[str, list[int]] = {}
+    for k, word in enumerate(words):
+        if word["stop"] is not None:
+            own.setdefault(word["stop"], []).append(k)
+    timed = [(word["start"], k) for k, word in enumerate(words) if word["start"] is not None]
+    starts = [start for start, _ in timed]
+
+    def distance(stop: dict) -> int | None:
+        if not indic:
+            return None
+        mine = own.get(stop["id"])
+        if mine:
+            if any(words[k]["language"] in INDIC for k in mine):
+                return 0
+            first, last = mine[0], mine[-1]
+        else:
+            # None of the stop's words are in the transcript (ElevenLabs's words inside a
+            # published span are not), so it is placed by its time, between two words.
+            at = bisect_left(starts, stop["start"])
+            last = timed[at][1] - 1 if at < len(timed) else len(words) - 1
+            first = last + 1
+        before = bisect_left(indic, first)          # how many such words come before the stop
+        after = bisect_left(indic, last + 1)
+        candidates = ([first - indic[before - 1]] if before else []) \
+            + ([indic[after] - last] if after < len(indic) else [])
+        return min(candidates) if candidates else 0
+
+    return distance
+
+
+def near_indic(words: list[dict], stop: dict) -> int | None:
+    """Words from this stop to the nearest Sanskrit or Bengali word of the package's transcript.
+
+    0 when the stop holds one, 1 when one is next to it, None when the lecture has none.
+    """
+    return indic_index(words)(stop)
+
+
+def hosted_index(path: Path) -> dict[tuple[float, str], float]:
+    """ElevenLabs's `p` for each of its words, by the word's start time and text."""
+    words = json.loads(path.read_text(encoding="utf-8"))["words"]
+    return {(round(word["s"], 3), word["w"]): word["p"] for word in words}
+
+
+def confidence(index: dict | None, words: list[dict]) -> tuple[float | None, float | None]:
+    """(lowest, mean) of ElevenLabs's `p` over a stop's words, or nulls.
+
+    Null unless every word is found: a stop found only in part means the file is not the one the
+    package was made from, and a figure from the words that happen to match would be a guess.
+    """
+    if index is None or not words:
+        return None, None
+    found = [index.get((round(word["start"], 3), word["text"])) for word in words]
+    if any(p is None for p in found):
+        return None, None
+    return round(min(found), 4), round(sum(found) / len(found), 4)
+
+
+def read_timing_list(path: Path) -> dict[str, dict[str, str]]:
+    """The stops whose timing is in doubt, as {lecture: {stop serial: package version}}."""
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    header = lines[0].split("\t") if lines else []
+    if any(column not in header for column in ("lecture", "version", "stop")):
+        raise ValueError(f"refused - {path} is not a timing-in-doubt list: its first line must "
+                         "name the columns lecture, version and stop")
+    listed: dict[str, dict[str, str]] = {}
+    for line in lines[1:]:
+        cells = dict(zip(header, line.split("\t")))
+        listed.setdefault(cells["lecture"], {})[cells["stop"]] = cells["version"]
+    return listed
+
+
+def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, version: int,
+             trial: bool, in_doubt: bool, distance, hosted: dict | None,
+             unknown_as_heard: bool) -> dict:
+    """One stop: what it asked, what was answered, and what each text got wrong."""
+    versions = {v["source"]: v["words"] for v in stop["versions"]}
+    words = {source: [w["text"] for w in listed] for source, listed in versions.items()}
+    kind = record.get("answer", {}).get("kind") if record else None
+    applied = kind in APPLIED
+    heard = record.get("spoken_language") if record else None
+    settled = checked_words(stop, record["answer"]) if applied else None
+
+    counts = dict.fromkeys(("words_settled", "el_errors", "el_errors_strict", "el_wrong",
+                            "el_missing", "el_extra", "letters_settled", "el_letter_errors",
+                            "pub_errors"))
+    # Only an applied answer can move a stop to another language, as in the import.
+    counted_as = counted_language(stop["language"], heard if applied else None, unknown_as_heard)
+    if settled is None:
+        # No text is settled, so the stop counts toward the lecture's total and nothing else.
+        words_asked = max(len(tokens(text)[0]) for text in words.values())
+        counts_in = None
+    else:
+        reference, marks = tokens(settled)
+        words_asked = counts["words_settled"] = len(reference)
+        if "elevenlabs" in words:
+            written = tokens(words["elevenlabs"])[0]
+            counts["el_errors"] = version_errors(settled, words["elevenlabs"])
+            tally = score(reference, marks, written)
+            counts["el_errors_strict"] = (tally["wrong"] + tally["missing"] + tally["inserted"]
+                                          + tally["near"])
+            three = split(reference, written)
+            counts["el_wrong"], counts["el_missing"], counts["el_extra"] = (
+                three["wrong"], three["missing"], three["extra"])
+            if counted_as in INDIC:
+                counts["letters_settled"], counts["el_letter_errors"] = letter_errors(
+                    reference, written)
+        if "published" in words:
+            counts["pub_errors"] = version_errors(settled, words["published"])
+        counts_in = ("timing-in-doubt" if in_doubt else
+                     "not-lecturer" if kind == "not-lecturer" else "lecturer")
+
+    low, mean = confidence(hosted, versions.get("elevenlabs", []))
+    text = lambda source: " ".join(words[source]) if source in words else None
+    by = record["by"] if record else {}
+    return {
+        "lecture": lecture, "stop": stop["id"].rsplit("#", 1)[1], "package_version": version,
+        "kind": stop["kind"], "language": stop["language"], "heard_language": heard,
+        "counted_as": counted_as,
+        "start": stop["start"], "end": stop["end"],
+        "clip_start": stop["context"]["start"], "clip_end": stop["context"]["end"],
+        "state": entry["state"], "answer": kind,
+        "by_role": by.get("role"), "by_id": by.get("id"),
+        "active_seconds": record.get("active_seconds") if record else None,
+        "answered_at": record.get("answered_at") if record else None,
+        "trial": trial, "trial_answer": by["id"] in TRIAL_IDS if record else None,
+        "timing_in_doubt": in_doubt, "counts_in": counts_in,
+        "published": text("published"), "elevenlabs": text("elevenlabs"),
+        "settled": None if settled is None else " ".join(settled),
+        "words_asked": words_asked, **counts,
+        "difference": (classify(words.get("published", []), words.get("elevenlabs", []))[1]
+                       if stop["kind"] == "word-disagreement" else None),
+        "near_indic": distance(stop),
+        "confidence_min": low, "confidence_mean": mean,
+    }
+
+
+def unasked_words(package: dict) -> dict[str, int]:
+    """Published words inside a trustworthy span that no stop asks about, by language.
+
+    Nobody heard them, so they count toward a lecture's total and nothing else. The same rule
+    as `review_import.import_lecture`; `check_against_import` compares the two.
+    """
+    spans = package["trustworthy_spans"]
+    unasked = dict.fromkeys(LANGUAGES, 0)
+    for word in package["transcript"]["words"]:
+        if word["source"] != "published" or word["stop"] is not None or word["start"] is None:
+            continue
+        if any(span["start"] <= word["start"] < span["end"] for span in spans):
+            unasked[word["language"]] += len(tokens([word["text"]])[0])
+    return unasked
+
+
+def check_against_import(lecture: str, rows: list[dict], unasked: dict[str, int],
+                         results: dict, summary: dict) -> None:
+    """Refuse stop rows that do not add up to the import's own results for every language."""
+    mine: dict[str, Counter] = {}
+    agreed: dict[str, Counter] = {}
+    for row in rows:
+        applied = row["settled"] is not None
+        language = "mixed" if applied and row["heard_language"] == "mixed" else row["language"]
+        tally = mine.setdefault(language, Counter())
+        tally["total"] += row["words_asked"]
+        if not applied:
+            continue
+        tally["applied_stops"] += 1
+        tally["reference_words"] += row["words_settled"]
+        tally["elevenlabs"] += row["el_errors"] or 0
+        tally["published"] += row["pub_errors"] or 0
+        if row["kind"] == "agreement-sample":
+            both = agreed.setdefault(language, Counter())
+            both["stops"] += 1
+            both["words"] += row["words_settled"]
+            both["word_errors"] += max(row["el_errors"] or 0, row["pub_errors"] or 0)
+    for language, words in unasked.items():
+        if words:
+            mine.setdefault(language, Counter())["total"] += words
+
+    def figures(tally: Counter) -> tuple:
+        share = (round(min(1.0, tally["reference_words"] / tally["total"]), 3)
+                 if tally["total"] else 0.0)
+        return (tally["applied_stops"], tally["reference_words"], share, tally["elevenlabs"],
+                tally["published"])
+
+    theirs = {}
+    for entry in results["languages"]:
+        errors = {source["source"]: source["errors"] for source in entry["sources"]}
+        theirs[entry["language"]] = (entry["applied_stops"], entry["reference_words"],
+                                     entry["checked_share"], errors["elevenlabs"],
+                                     errors["published"])
+    ours = {language: figures(tally) for language, tally in mine.items()}
+    if ours != theirs:
+        differing = sorted(language for language in set(ours) | set(theirs)
+                           if ours.get(language) != theirs.get(language))
+        raise ValueError(
+            f"refused - {lecture}: the stop table does not add up to the import's results for "
+            + ", ".join(f"{language} (table {ours.get(language)}, import {theirs.get(language)})"
+                        for language in differing)
+            + "; each is (stops applied, words heard, share heard, ElevenLabs errors, "
+              "published errors)")
+    for language, tally in summary["agreement"].items():
+        both = agreed.get(language, Counter())
+        if (both["stops"], both["words"], both["word_errors"]) != (
+                tally["stops"], tally["words"], tally["word_errors"]):
+            raise ValueError(f"refused - {lecture}: the agreed words in {language} do not add up "
+                             f"to the import's ({dict(both)} against {tally})")
+
+
+def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[dict],
+                 unasked: dict[str, int], trial: bool) -> list[dict]:
+    """One row per language of one lecture, added up from its stop rows."""
+    lecture = package["lecture"]
+    states = [entry["state"] for entry in accepted["stops"]]
+    complete = bool(states) and all(state in DONE for state in states)
+    counted = {f"{lecture['id']}#{row['stop']}": row["counted_as"] for row in rows}
+    roles: dict[str, Counter] = {}
+    for record in records:
+        if record["stop"] not in counted:
+            raise ValueError(f"refused - record {record['id']} answers {record['stop']}, which "
+                             f"package version {package['package']['version']} does not hold")
+        roles.setdefault(counted[record["stop"]], Counter())[record["by"]["role"]] += 1
+
+    out = []
+    for language in LANGUAGES:
+        stops = [row for row in rows if row["counted_as"] == language]
+        if not stops and not unasked[language]:
+            continue
+        settled = [row for row in stops if row["settled"] is not None]
+        lecturer = [row for row in settled if row["counts_in"] == "lecturer"]
+        elsewhere = [row for row in settled if row["counts_in"] == "not-lecturer"]
+        doubted = [row for row in stops if row["timing_in_doubt"]]
+        owner = [row for row in lecturer if row["trial_answer"]]
+        agreed = [row for row in lecturer if row["kind"] == "agreement-sample"]
+        total = lambda chosen, field: sum(row[field] or 0 for row in chosen)
+        words_total = total(stops, "words_asked") + unasked[language]
+        words_heard = total(settled, "words_settled")
+        # ElevenLabs is compared only where the package holds its version of the stop.
+        compared = [row for row in lecturer if row["el_errors"] is not None]
+        el_words = total(compared, "words_settled")
+        el_rate = rate(total(lecturer, "el_errors"), el_words)
+        out.append({
+            "lecture": lecture["id"], "title": lecture["title"],
+            "minutes": round(lecture["duration_seconds"] / 60, 1), "language": language,
+            "stops_total": len(stops),
+            "stops_done": sum(1 for row in stops if row["state"] in DONE),
+            "complete": complete,
+            "words_total": words_total, "words_unasked": unasked[language],
+            "words_heard": words_heard,
+            "share_heard": round(min(1.0, words_heard / words_total), 3) if words_total else 0.0,
+            "el_errors": total(settled, "el_errors"), "el_wrong": total(settled, "el_wrong"),
+            "el_missing": total(settled, "el_missing"), "el_extra": total(settled, "el_extra"),
+            "pub_errors": total(settled, "pub_errors"),
+            "not_lecturer_stops": len(elsewhere),
+            "not_lecturer_el_errors": total(elsewhere, "el_errors"),
+            "timing_in_doubt_stops": len(doubted),
+            "timing_in_doubt_answered": sum(1 for row in doubted if row["state"] in DONE),
+            "timing_in_doubt_words": total(doubted, "words_settled"),
+            "timing_in_doubt_el_errors": total(doubted, "el_errors"),
+            "lecturer_stops": len(lecturer),
+            "lecturer_words": total(lecturer, "words_settled"),
+            "lecturer_el_words": el_words,
+            "lecturer_el_errors": total(lecturer, "el_errors"),
+            "lecturer_el_wrong": total(lecturer, "el_wrong"),
+            "lecturer_el_missing": total(lecturer, "el_missing"),
+            "lecturer_el_extra": total(lecturer, "el_extra"),
+            "lecturer_pub_errors": total(lecturer, "pub_errors"),
+            "lecturer_el_error_rate": round(el_rate, 4)
+            if el_rate is not None and el_words >= MIN_WORDS else None,
+            "stops_done_owner_trial": sum(1 for row in stops if row["trial_answer"]),
+            "lecturer_words_owner_trial": total(owner, "words_settled"),
+            "lecturer_el_errors_owner_trial": total(owner, "el_errors"),
+            "agreed_stops": len(agreed), "agreed_words": total(agreed, "words_settled"),
+            "agreed_words_both_wrong": sum(max(row["el_errors"] or 0, row["pub_errors"] or 0)
+                                           for row in agreed),
+            "records_by_role": dict(sorted(roles.get(language, Counter()).items())),
+            "trial": trial,
+        })
+    return out
+
+
+LANGUAGE_SUMS = ("stops_total", "stops_done", "words_total", "words_heard", "el_errors",
+                 "pub_errors", "not_lecturer_stops", "not_lecturer_el_errors",
+                 "timing_in_doubt_stops", "timing_in_doubt_answered", "timing_in_doubt_words",
+                 "timing_in_doubt_el_errors", "lecturer_stops", "lecturer_words",
+                 "lecturer_el_words", "lecturer_el_errors", "lecturer_el_wrong",
+                 "lecturer_el_missing", "lecturer_el_extra", "lecturer_words_owner_trial",
+                 "lecturer_el_errors_owner_trial")
+
+
+def language_table(export: str, lectures: list[dict]) -> dict:
+    """Counts per language over every lecture, and the reason there is no figure yet."""
+    entries = []
+    for language in LANGUAGES:
+        rows = [row for row in lectures if row["language"] == language]
+        if not rows:
+            continue
+        entries.append({"language": language, "lectures": len(rows),
+                        "lectures_complete": sum(1 for row in rows if row["complete"]),
+                        **{field: sum(row[field] for row in rows) for field in LANGUAGE_SUMS},
+                        "figure": None, "reason": "estimator not built"})
+    return {"schema": FORMAT, "export": export, "languages": entries}
+
+
+def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool = False,
+          source: str | None = None, timing_in_doubt: Path | None = None,
+          hosted: Path | None = None, unknown_as_heard: bool = False,
+          now: str | None = None) -> dict:
+    """The four tables for one export folder, in memory. Nothing is written.
+
+    `timing_in_doubt` is the list of stops whose clip cannot be trusted, and `hosted` the folder
+    of ElevenLabs's own files; without them no stop is flagged and no confidence is given, and
+    the manifest says so.
+    """
+    accepted_paths = sorted(export.glob("*.accepted.json"))
+    if not accepted_paths:
+        raise ValueError(f"refused - {export} holds no accepted list; it is not an export folder")
+    listed = read_timing_list(timing_in_doubt) if timing_in_doubt else {}
+    inputs = {"answers": {}, "accepted": {}, "packages": {},
+              "timing_in_doubt": {"file": timing_in_doubt.name, "sha256": sha256(timing_in_doubt)}
+              if timing_in_doubt else None,
+              "elevenlabs": {} if hosted else None}
+    stops, lectures = [], []
+    doubt = Counter(listed=sum(len(serials) for serials in listed.values()))
+    found = Counter()
+    trial = is_trial(source)
+    for accepted_path in accepted_paths:
+        lecture = accepted_path.name.removesuffix(".accepted.json")
+        answers_path = accepted_path.with_name(f"{lecture}.jsonl")
+        if not answers_path.exists():
+            raise ValueError(f"refused - {accepted_path.name} has no answers file beside it")
+        accepted = json.loads(accepted_path.read_text(encoding="utf-8"))
+        version = accepted["package"]["version"]
+        package_path = packages / lecture / f"v{version}.json"
+        earlier = [packages / lecture / f"v{n}.json" for n in range(1, version)]
+        missing = [str(path) for path in [*earlier, package_path] if not path.exists()]
+        if missing:
+            raise ValueError(f"refused - {lecture}: package file not found: {', '.join(missing)}")
+        package = json.loads(package_path.read_text(encoding="utf-8"))
+        inputs["answers"][lecture] = sha256(answers_path)
+        inputs["accepted"][lecture] = sha256(accepted_path)
+        for path in [*earlier, package_path]:
+            inputs["packages"][f"{lecture}/{path.name}"] = sha256(path)
+
+        records = read_items(answers_path) if answers_path.read_bytes().strip() else []
+        results = summary = None
+        if records:     # the import checks the pair; without answers there is nothing to check
+            results, summary = import_lecture(answers_path, accepted_path, package_path,
+                                              revision=revision, earlier=earlier, source=source,
+                                              now=now)
+
+        by_stop = {stop["id"]: stop for stop in package["stops"]}
+        entries = {entry["stop"]: entry for entry in accepted["stops"]}
+        if set(entries) != set(by_stop):
+            raise ValueError(f"refused - {lecture}: the accepted list and package version "
+                             f"{version} do not hold the same stops")
+        in_doubt = set()
+        for serial, listed_version in listed.get(lecture, {}).items():
+            if listed_version != f"v{version}" or f"{lecture}#{serial}" not in by_stop:
+                raise ValueError(
+                    f"refused - the timing-in-doubt list names stop {serial} of {lecture} "
+                    f"{listed_version}, and this export answers version v{version}"
+                    + ("" if listed_version != f"v{version}" else ", which has no such stop")
+                    + "; make the list again from the packages this export was given on")
+            in_doubt.add(f"{lecture}#{serial}")
+
+        index = None
+        if hosted:
+            hosted_path = hosted / f"{lecture}.json"
+            if not hosted_path.exists():
+                raise ValueError(f"refused - {lecture}: no ElevenLabs file at {hosted_path}")
+            inputs["elevenlabs"][lecture] = sha256(hosted_path)
+            index = hosted_index(hosted_path)
+
+        by_id = {record["id"]: record for record in records}
+        distance = indic_index(package["transcript"]["words"])
+        rows = []
+        for stop in package["stops"]:
+            entry = entries[stop["id"]]
+            record = by_id[entry["record"]] if entry["record"] else None
+            rows.append(stop_row(stop, entry, record, lecture=lecture, version=version,
+                                 trial=trial, in_doubt=stop["id"] in in_doubt, distance=distance,
+                                 hosted=index, unknown_as_heard=unknown_as_heard))
+            if any(v["source"] == "elevenlabs" and v["words"] for v in stop["versions"]):
+                found["stops_with_elevenlabs_words"] += 1
+                found["stops_every_word_found"] += rows[-1]["confidence_min"] is not None
+        unasked = unasked_words(package)
+        if results:
+            check_against_import(lecture, rows, unasked, results, summary)
+        doubt["in_this_export"] += len(in_doubt)
+        doubt["answered"] += sum(1 for row in rows
+                                 if row["timing_in_doubt"] and row["state"] in DONE)
+        stops += rows
+        lectures += lecture_rows(package, accepted, records, rows, unasked, trial)
+
+    languages = language_table(export.name, lectures)
+    manifest = {
+        "schema": FORMAT, "export": export.name, "source": source, "trial": trial,
+        "built_at": now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "rules": {"unknown_stops_counted_as_heard": unknown_as_heard,
+                  "trial_ids": list(TRIAL_IDS), "trial_ids_confirmed": TRIAL_IDS_CONFIRMED,
+                  "minimum_words_for_a_rate": MIN_WORDS},
+        "inputs": inputs,
+        "code": {"revision": revision, "dirty": dirty,
+                 "files": {name: sha256(REPO / name) for name in CODE_FILES}},
+        "rows": {"stops": len(stops), "lectures": len(lectures),
+                 "languages": len(languages["languages"])},
+        "counters_disagree": sum(
+            1 for row in stops if row["el_errors_strict"] is not None
+            and row["el_wrong"] + row["el_missing"] + row["el_extra"] != row["el_errors_strict"]),
+        "timing_in_doubt": {key: doubt[key] for key in ("listed", "in_this_export", "answered")},
+        "confidence": {key: found[key] for key in ("stops_with_elevenlabs_words",
+                                                   "stops_every_word_found")},
+    }
+    return {"stops": stops, "lectures": lectures, "languages": languages, "manifest": manifest}
+
+
+def serialise(tables: dict) -> dict[str, bytes]:
+    """The four files as bytes, by file name."""
+    lines = lambda rows: "".join(json.dumps(row, ensure_ascii=False) + "\n"
+                                 for row in rows).encode("utf-8")
+    whole = lambda item: (json.dumps(item, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    return {"stops.jsonl": lines(tables["stops"]), "lectures.jsonl": lines(tables["lectures"]),
+            "languages.json": whole(tables["languages"]), "manifest.json": whole(tables["manifest"])}
+
+
+def made_from(manifest: dict) -> dict:
+    """What decides a set of tables: the export, the rules, every input and the code."""
+    return {"export": manifest.get("export"), "source": manifest.get("source"),
+            "rules": manifest.get("rules"), "inputs": manifest.get("inputs"),
+            "code": manifest.get("code", {}).get("files")}
+
+
+def write(tables: dict, target: Path, replace: bool = False) -> None:
+    """Write the four files, refusing to put them over tables made from anything else."""
+    files = serialise(tables)
+    if target.exists() and any(target.iterdir()) and not replace:
+        try:
+            before = made_from(json.loads((target / "manifest.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            raise ValueError(f"refused - {target} holds files and no readable manifest; give "
+                             "--replace to write over them") from None
+        after = made_from(tables["manifest"])
+        changed = [key for key in after if before[key] != after[key]]
+        if changed:
+            raise ValueError(f"refused - {target} holds tables made differently (what differs: "
+                             f"{', '.join(changed)}); give --replace to write over them")
+    target.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (target / name).write_bytes(data)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("export", nargs="?", help="a local export folder; default is the newest "
+                        "under data/reference/review/exports/")
+    parser.add_argument("--source", help="the gs:// address the export was copied from. Without "
+                        "it the export's origin is unknown and it is treated as a trial")
+    parser.add_argument("--timing-in-doubt", type=Path, default=TIMING_IN_DOUBT,
+                        help="the list of stops whose clip cannot be trusted")
+    parser.add_argument("--count-unknown-as-heard", action="store_true",
+                        help="count a stop labelled unknown under the language its reviewer named")
+    parser.add_argument("--replace", action="store_true",
+                        help="write over tables made from other inputs, rules or code")
+    args = parser.parse_args(argv)
+    folders = sorted(path for path in EXPORTS.glob("*") if path.is_dir())
+    export = Path(args.export) if args.export else (folders[-1] if folders else None)
+    if export is None or not export.is_dir():
+        print("no export folder found; fetch one with scripts.review_import first", file=sys.stderr)
+        return 2
+    for needed, what in ((args.timing_in_doubt, "the timing-in-doubt list"),
+                         (HOSTED, "the folder of ElevenLabs's files")):
+        if not needed.exists():
+            print(f"refused - {what} is not at {needed}", file=sys.stderr)
+            return 2
+    target = EVAL / export.name
+    try:
+        tables = build(export, revision=git("rev-parse", "HEAD"),
+                       dirty=bool(git("status", "--porcelain", "--", *CODE_FILES)),
+                       source=args.source, timing_in_doubt=args.timing_in_doubt, hosted=HOSTED,
+                       unknown_as_heard=args.count_unknown_as_heard)
+        write(tables, target, replace=args.replace)
+    except ValueError as refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+
+    manifest, stops = tables["manifest"], tables["stops"]
+    print(f"export {export.name}{' (TRIAL)' if manifest['trial'] else ''}: "
+          f"{len(stops)} stops, {len(tables['lectures'])} lecture rows, "
+          f"{len(tables['languages']['languages'])} languages")
+    if manifest["code"]["dirty"]:
+        print("note: the code has uncommitted changes; the manifest holds each file's hash")
+    print(f"unknown stops counted under the language heard: "
+          f"{'yes' if args.count_unknown_as_heard else 'no'}")
+    print(f"stops where the two strict counters disagree: {manifest['counters_disagree']}")
+    doubt = manifest["timing_in_doubt"]
+    print(f"timing in doubt: {doubt['in_this_export']} stops of this export "
+          f"({doubt['answered']} answered), outside the lecturer's figures")
+    held = manifest["confidence"]
+    print(f"ElevenLabs's confidence found for {held['stops_every_word_found']} of "
+          f"{held['stops_with_elevenlabs_words']} stops where it has words")
+    print("per language, counts only (no pooled figure: the estimator is not built):")
+    for entry in tables["languages"]["languages"]:
+        print(f"  {entry['language']:8} {entry['lectures']:2} lectures, "
+              f"{entry['words_heard']:6} words heard of {entry['words_total']:6}; lecturer's "
+              f"{entry['lecturer_words']:6} words, {entry['lecturer_el_errors']:5} ElevenLabs "
+              f"errors; not the lecturer {entry['not_lecturer_stops']:4} stops")
+    print(f"written to {target.relative_to(REPO)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
