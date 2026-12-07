@@ -81,8 +81,33 @@ proposed thirteen. ElevenLabs transcribed them that day on the original account:
 | `cc-adi-lila-4-231-233-unripe-and-ripe-mango-bhubaneswar` | 619 | `03bd88248da9245ce962a528903474d84d54e0bd1915336ca3edfe5fa2a17bb6` |
 | `cc-adi-lila-7-108-109-mayavada-defined-bhubaneswar` | 676 | `3023e5b6700fd352695b765a3a99096e200c7a35cd46509763d2525bb021d449` |
 
-The other ten of the thirteen wait for the rules to be revised after ten lectures are reviewed.
-All ten pass the timing check: the builder's timing rules hold, and the decoded audio length
+Lectures 11 and 12, under Mukul's decision of 7 December 2026 (below). Built from commit
+`67c5ade` with `--every-agreed-piece` and uploaded on 7 December 2026. They are the two of the
+remaining ten that ElevenLabs had already transcribed:
+
+| Published to `gs://ssggsm-seva-media/packages/…/v1.json` | Stops | SHA-256 |
+|---|---:|---|
+| `evening-darshan-manifestation-of-the-material-world-is-from-tatastha-shakti-bhubaneswar` | 999 | `80738f69ed07dd1dc9e893c423454d5ce6122cb5f5feec7c7b2d8e1d1c4c0d94` |
+| `sb-7-7-24-the-science-of-the-soul-bhubaneswar` | 718 | `7ba83510d254b8a19743d45e0dfd88bb5e2fdacb0a4aa817de1068964a0a6ee9` |
+
+The taṭastha-śakti darshan holds 612 English, 27 Sanskrit and 360 `unknown` stops; SB 7.7.24 holds
+521 English, 83 Sanskrit, 4 Bengali and 110 `unknown`. The darshan is an evening darshan like the
+first one, where 729 answers said "not the lecturer": the counting rule for those stops is still
+open (ADR-0017 section 7), and it applies here too.
+
+**Mukul's decision of 7 December 2026.** Asked whether to publish lectures 11 to 20 before the
+rules are revised, given that a published package never changes and a later version can only add
+stops, he chose "Yes, today's rules": the same rules and `--every-agreed-piece` as lectures 8 to
+10, so the reviewers have lectures to work on. Six of the first ten were fully reviewed on that
+day. This replaces "lectures 11–20 wait until ten lectures have been reviewed and the rules are
+revised" (22 November, below) for these ten; a revision now applies to later lectures, or adds
+stops through a later version.
+
+The other eight wait only for ElevenLabs: they need about 35,300 credits (7.35 hours at 80 a
+minute), and on 7 December `.env.local` held only free accounts. Pooling free accounts is against
+ElevenLabs' policy (section 12).
+
+On 23 November all ten of these lectures passed the timing check: the builder's timing rules hold, and the decoded audio length
 matches the aligner's. The placement check needs ElevenLabs' words, so on 23 November it had run
 on only two of the ten: the evening darshan on taṭastha-śakti
 (`evening-darshan-manifestation-of-the-material-world-is-from-tatastha-shakti-bhubaneswar`,
@@ -131,7 +156,7 @@ A package built from producer code with uncommitted changes says so at the start
 - On asking about every agreed piece for the new lectures: "We don't have problem with doubling the questions. And I liked this idea very much."
 - On changing how questions are built: "After review completes to lecture 10 we will update it then for remaining 20 we will check."
 
-So 13 new lectures join the seven. Lectures 8–10 are built with today's rules and `--every-agreed-piece`. Lectures 11–20 wait until ten lectures have been reviewed and the rules are revised. This replaces the earlier "after four or five lectures".
+So 13 new lectures join the seven. Lectures 8–10 are built with today's rules and `--every-agreed-piece`. Lectures 11–20 wait until ten lectures have been reviewed and the rules are revised. This replaces the earlier "after four or five lectures". **Replaced on 7 December 2026:** lectures 11–20 are built with the same rules as 8–10 (see "Published packages").
 
 | Question | What the builder does now | Why |
 |---|---|---|
