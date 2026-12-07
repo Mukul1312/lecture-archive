@@ -87,6 +87,15 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def code_sha256(path: Path) -> str:
+    """A code file's hash with line endings set aside.
+
+    Git on Windows may write the same file out with CRLF line endings. That is the same code,
+    and it must not make tables look as if they were made by other code.
+    """
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def counted_language(label: str, heard: str | None, unknown_as_heard: bool) -> str:
     """The language a settled stop counts under; `heard` is what its counting answer named."""
     if heard == "mixed":
@@ -502,7 +511,7 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
                   "minimum_words_for_a_rate": MIN_WORDS},
         "inputs": inputs,
         "code": {"revision": revision, "dirty": dirty,
-                 "files": {name: sha256(REPO / name) for name in CODE_FILES}},
+                 "files": {name: code_sha256(REPO / name) for name in CODE_FILES}},
         "rows": {"stops": len(stops), "lectures": len(lectures),
                  "languages": len(languages["languages"])},
         "counters_disagree": sum(

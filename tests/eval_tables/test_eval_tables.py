@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.eval_tables import build, confidence, near_indic, serialise, write
+from scripts.eval_tables import build, code_sha256, confidence, near_indic, serialise, write
 from scripts.review_import import import_lecture, tokens
 
 EXAMPLES = Path("contracts/review/examples/valid")
@@ -357,6 +357,14 @@ class ManifestTests(TableTests):
                          {f"{LECTURE}/v1.json": digest(packages / LECTURE / "v1.json")})
         self.assertEqual(manifest["rows"], {"stops": 8, "lectures": 3, "languages": 3})
         self.assertEqual((manifest["code"]["revision"], manifest["built_at"]), (REVISION, NOW))
+
+    def test_the_same_code_with_other_line_endings_is_the_same_code(self):
+        unix, windows = self.folder / "unix.py", self.folder / "windows.py"
+        unix.write_bytes(b"a = 1\nb = 2\n")
+        windows.write_bytes(b"a = 1\r\nb = 2\r\n")
+        self.assertEqual(code_sha256(unix), code_sha256(windows))
+        unix.write_bytes(b"a = 1\nb = 3\n")
+        self.assertNotEqual(code_sha256(unix), code_sha256(windows))
 
     def test_the_two_counters_are_compared_and_the_number_is_recorded_not_assumed(self):
         tables = self.tables()
