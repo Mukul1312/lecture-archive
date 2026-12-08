@@ -7,8 +7,8 @@ Python half of one agreement: every golden example must give exactly the result
 because an example that breaks two rules proves nothing about either.
 
 The schema cannot compare one field with another, so the rules in the format's README (P1-P11,
-A1-A9, C1-C3, R1) are code. Only some of them have an invalid example, so each of the others is
-broken here once, in memory, on a copy of the valid example.
+A1-A10, C1-C3, R1, and D1, which refuses nothing) are code. Only some of them have an invalid
+example, so each of the others is broken here once, in memory, on a copy of the valid example.
 """
 
 import copy
@@ -16,9 +16,9 @@ import hashlib
 import json
 import unittest
 
-from scripts.review_contract import (CONTRACT, accepted_rules, answer_rules, package_rules,
-                                     read_items, refuse_unknown_version, republish_rules,
-                                     results_rules, schema_errors)
+from scripts.review_contract import (CONTRACT, accepted_rules, answer_rules, language_missing,
+                                     package_rules, read_items, refuse_unknown_version,
+                                     republish_rules, results_rules, schema_errors, stop_complete)
 
 EXAMPLES = CONTRACT / "examples"
 INDEX = json.loads((EXAMPLES / "index.json").read_text(encoding="utf-8"))
@@ -66,6 +66,12 @@ class GoldenExampleTests(unittest.TestCase):
                 self.assertEqual(errors, [])
                 expected = set() if example["expect"] == "valid" else {example["rule"]}
                 self.assertEqual(broken(example, found), expected)
+                if "completes_its_stop" in example:         # rule D1, never a refusal
+                    package = items(example["package"])[0]
+                    for record in found:
+                        answered = next(s for s in package["stops"] if s["id"] == record["stop"])
+                        self.assertEqual(stop_complete("answered", answered, record),
+                                         example["completes_its_stop"])
 
     def test_every_example_file_is_listed_in_the_index(self):
         # An unlisted example is checked by nobody, on either side.
@@ -363,10 +369,11 @@ class MixedLanguageTests(unittest.TestCase):
         record["schema"] = "review-answers/1.0"
         self.assertNotEqual(schema_errors("review-answers", record), [])
 
-    def test_the_reader_takes_answers_1_1_and_refuses_1_2(self):
+    def test_the_reader_takes_answers_1_1_and_refuses_1_3(self):
+        # It refused 1.2 until 1.2 was published (8 December 2026); now 1.3 is the newer minor.
         record = self.corrected("valid/answer-language-corrected.json")
         refuse_unknown_version("review-answers", record)
-        record["schema"] = "review-answers/1.2"
+        record["schema"] = "review-answers/1.3"
         with self.assertRaises(ValueError):
             refuse_unknown_version("review-answers", record)
 
@@ -378,3 +385,95 @@ class MixedLanguageTests(unittest.TestCase):
         refuse_unknown_version("review-results", results)
         results["schema"] = "review-results/0.1"
         self.assertNotEqual(schema_errors("review-results", results), [])
+
+
+class NotSureOfTheLanguageTests(unittest.TestCase):
+    """Answers 1.2: `not-sure`, and when an answer completes its stop (Mukul, 8 December 2026).
+
+    On a stop labelled `unknown` the app's language menu offers "Not sure", and before 1.2 that
+    saved nothing, so "not sure" and "never given" looked the same in an export. Now a reviewer who
+    honestly cannot tell says `not-sure`. The app offers it only where the label is `unknown`, so
+    that is the only place it is allowed (A10); allowing it elsewhere later only adds, a minor
+    version.
+
+    Rule D1: on a stop labelled `unknown`, the answer that counts completes the stop only when it
+    carries a language, and `not-sure` counts as one. A "not the lecturer" answer is exempt (Mukul,
+    8 December 2026). D1 is never a reason to refuse a file: an answer with no language is still a
+    valid answer, it only leaves its stop incomplete.
+    """
+
+    def package_with_unknown_first_stop(self) -> dict:
+        package = valid_package()
+        stop(package, "#0001")["language"] = "unknown"
+        return package
+
+    def record(self, language: str | None = "not-sure", kind: str = "confirmed") -> dict:
+        record = valid_answers()[0]                     # stop #0001, answered "confirmed"
+        record["schema"] = "review-answers/1.2"
+        record["answer"] = {"kind": kind}
+        if language is not None:
+            record["spoken_language"] = language
+        return record
+
+    def test_not_sure_is_allowed_on_a_stop_labelled_unknown(self):
+        record = self.record()
+        self.assertEqual(schema_errors("review-answers", record), [])
+        unknown = {sha("valid/package-bg-3-37-brisbane.json"): self.package_with_unknown_first_stop()}
+        self.assertEqual(answer_rules([record], unknown), [])
+
+    def test_a10_not_sure_on_a_stop_with_a_language_label(self):
+        record = self.record()
+        self.assertEqual(schema_errors("review-answers", record), [])
+        self.assertEqual({b.rule for b in answer_rules([record], packages())}, {"A10"})
+
+    def test_a_record_before_version_1_2_cannot_say_not_sure(self):
+        for version in ("1.0", "1.1"):
+            record = self.record()
+            record["schema"] = f"review-answers/{version}"
+            self.assertNotEqual(schema_errors("review-answers", record), [], version)
+
+    def test_no_stop_can_be_labelled_not_sure(self):
+        package = valid_package()
+        stop(package, "#0001")["language"] = "not-sure"
+        self.assertNotEqual(schema_errors("lecture-review-package", package), [])
+
+    def test_the_reader_takes_answers_1_2_and_refuses_1_3(self):
+        record = self.record()
+        refuse_unknown_version("review-answers", record)
+        record["schema"] = "review-answers/1.3"
+        with self.assertRaises(ValueError):
+            refuse_unknown_version("review-answers", record)
+
+    def test_d1_an_unknown_stop_answered_without_a_language_is_not_complete(self):
+        unknown = stop(self.package_with_unknown_first_stop(), "#0001")
+        record = self.record(language=None)
+        self.assertTrue(language_missing(unknown, record))
+        self.assertFalse(stop_complete("answered", unknown, record))
+        # Still a valid answer: D1 says what is complete, it refuses nothing.
+        package = {sha("valid/package-bg-3-37-brisbane.json"): self.package_with_unknown_first_stop()}
+        self.assertEqual(schema_errors("review-answers", record), [])
+        self.assertEqual(answer_rules([record], package), [])
+
+    def test_d1_a_language_mixed_other_or_not_sure_completes_it(self):
+        unknown = stop(self.package_with_unknown_first_stop(), "#0001")
+        for language in ("english", "sanskrit", "bengali", "odia", "other", "mixed", "not-sure"):
+            record = self.record(language)
+            self.assertFalse(language_missing(unknown, record), language)
+            for state in ("answered", "checked", "settled"):
+                self.assertTrue(stop_complete(state, unknown, record), (language, state))
+
+    def test_d1_not_the_lecturer_completes_it_without_a_language(self):
+        unknown = stop(self.package_with_unknown_first_stop(), "#0001")
+        record = self.record(language=None, kind="not-lecturer")
+        self.assertFalse(language_missing(unknown, record))
+        self.assertTrue(stop_complete("answered", unknown, record))
+
+    def test_d1_a_stop_with_a_language_label_needs_none(self):
+        labelled = stop(valid_package(), "#0001")
+        self.assertTrue(stop_complete("answered", labelled, self.record(language=None)))
+
+    def test_d1_a_stop_still_open_or_waiting_is_not_complete_whatever_it_carries(self):
+        unknown = stop(self.package_with_unknown_first_stop(), "#0001")
+        for state in ("open", "needs-decision"):
+            self.assertFalse(stop_complete(state, unknown, None), state)
+        self.assertFalse(language_missing(unknown, None))     # nothing answered, nothing missing

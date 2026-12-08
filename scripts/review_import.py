@@ -11,7 +11,7 @@ An export folder holds, for each published package, every answer record so far
 **Only the app decides which answer counts** (agreed 29 October 2026). So the import checks the
 pair and applies the list as it stands; it never works the list out again. Before anything is
 counted, the pair must belong to the package it names: the package's bytes, the answers file's
-hash and record count, every record against its stop (A1-A9), and the list itself (C1-C3). A pair
+hash and record count, every record against its stop (A1-A10), and the list itself (C1-C3). A pair
 that fails is refused, because it would apply answers to the wrong words.
 
 **Answers carry over.** A republished package keeps every earlier stop under its id, so the app's

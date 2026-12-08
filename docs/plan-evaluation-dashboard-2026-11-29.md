@@ -335,6 +335,19 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
 - **On the app's side** the list and the nudge wait for Mukul's go-ahead there, and the progress
   change waits for the format change here.
 
+### 2c.1 Chat B, 8 December 2026: the format change, the import and the tables
+
+**Mukul's answers to the two questions 2g left him** (asked with the figures above):
+
+- **A stop with no recorded listening: three classes, with a reach check.** (1) Played on its own
+  screen in any of the answers in the chain of the answer that counts: counted. (2) Not played
+  there, but it lies inside the clip of the stop that person answered just before, and that
+  clip played at least as long as it takes to reach this stop's end from the clip's start:
+  counted, and marked. (3) Neither: kept out of the figures in a count of its own, and sent back
+  to the same reviewer. The reach check is a lower bound, since a replay also adds seconds.
+- **A "not the lecturer" answer is exempt from the language rule.** It completes an `unknown`
+  stop without a language.
+
 ## 2d. Update, 8 December 2026: the clips, and how the rest is divided
 
 **Step 3 is built, tests passing, committed 8 December:** `scripts/eval_clips.py` (11 tests in
