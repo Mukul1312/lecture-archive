@@ -23,7 +23,11 @@ palette, one per language, always beside the language's name.
 
 The Lecture page is the tape grown into a reading view (plan 2j, decision 2): the tape is the
 strip at the top, and under it the lecture runs as text, a stretch at a time, each stop's words
-in an outline that opens the stop.
+in an outline that opens the stop. Dragging across the strip (plotly's own select mode, across
+only) chooses the stretch, up to `views.LONGEST`. The page's address holds the view
+(`/lecture?lecture=<key>&marks=published&from=4:10&to=6:12`), so a link or a reload opens the
+same place; each move adds a step to the browser's history. While the stop panel is open the
+page keeps clear of it, strip included.
 """
 
 import argparse
@@ -177,7 +181,9 @@ def build(tables, checked: int):
     note = views.trial_note(tables)
     version, older = views.tables_version(tables)
     app.layout = html.Div([
-        dcc.Location(id="url"),
+        # Callbacks write the address without reloading the page: the Lecture page keeps its
+        # view there (`views.address`).
+        dcc.Location(id="url", refresh=False),
         html.Header([
             html.Div([html.Span("Evaluation", className="brand"),
                       html.Span("ElevenLabs against what was said", className="scope")],
@@ -199,12 +205,20 @@ def build(tables, checked: int):
         ], id="drawer", className="drawer"),
     ])
 
+    # The Lecture page writes its view into the address as it moves; that is not a new page, so
+    # an address that asks for the view already shown changes nothing here. Back and Forward,
+    # a link and the Lecture tab ask for another view, and the page is made again from it.
     @app.callback(Output("page", "children"), Output("nav", "children"),
-                  Input("url", "pathname"), Input("url", "search"))
-    def route(path, search):
+                  Input("url", "pathname"), Input("url", "search"),
+                  State("lecture-window", "data", allow_optional=True))
+    def route(path, search, shown):
         path = path or "/"
+        if (path == "/lecture" and shown and set(ctx.triggered_prop_ids) == {"url.search"}
+                and same_view(views.view_from_address(tables, search), shown)):
+            return no_update, no_update
         query = {name: values[0] for name, values in parse_qs((search or "").lstrip("?")).items()}
-        pages = {"/": overview_page, "/lectures": lectures_page, "/lecture": lecture_page,
+        pages = {"/": overview_page, "/lectures": lectures_page,
+                 "/lecture": lambda _query: lecture_page(search),
                  "/stops": stops_page, "/errors": errors_page}
         nav = [dcc.Link(label, href=href, className="tab active" if href == path else "tab")
                for href, label in PAGES]
@@ -730,23 +744,32 @@ def build(tables, checked: int):
              ("no-version", "no version in this text"))
     marks_options = [{"label": label, "value": value} for value, label in views.SYSTEMS.items()]
 
-    def lecture_page(query):
-        lecture = query.get("lecture")
-        if lecture not in tables.titles:
-            lecture = lecture_options[0]["value"]
+    VIEW = ("lecture", "marks", "start", "end")
+
+    def same_view(one, other):
+        return all(one.get(part) == other.get(part) for part in VIEW)
+
+    def lecture_page(search):
+        """The page as its address asks (`views.view_from_address`); a part it cannot follow is
+        named at the top, and its default is shown."""
+        view = views.view_from_address(tables, search)
         return html.Div([
             html.Div([html.H1(id="lecture-title"),
                       html.P("What was said, each word from the stop that settled it, with one "
-                             "text's errors marked. The strip shows the whole lecture and the "
-                             "text two minutes of it. Click a stop's words, or its dot on the "
-                             "strip, to open it on the right.", className="lede")],
+                             "text's errors marked. The strip shows the whole lecture; drag "
+                             "across it to choose the stretch the text shows, up to "
+                             f"{views.LONGEST / 60:.0f} minutes. Click a stop's words, or its "
+                             "dot on the strip, to open it on the right. The page's address "
+                             "keeps the lecture, the switch and the stretch, so a link or a "
+                             "reload opens the same place.", className="lede")],
                      className="page-head"),
+            html.Div(view["refusal"], className="refusal") if view["refusal"] else None,
             html.Div([
                 html.Label("Lecture", htmlFor="lecture-pick", className="filter-label"),
-                dcc.Dropdown(id="lecture-pick", options=lecture_options, value=lecture,
+                dcc.Dropdown(id="lecture-pick", options=lecture_options, value=view["lecture"],
                              clearable=False, className="picker"),
                 html.Span("Errors marked", className="filter-label"),
-                dcc.RadioItems(id="lecture-marks", options=marks_options, value="elevenlabs",
+                dcc.RadioItems(id="lecture-marks", options=marks_options, value=view["marks"],
                                inline=True, className="switch"),
                 html.Span("Both set the strip and the text", className="count"),
             ], className="filters"),
@@ -757,17 +780,19 @@ def build(tables, checked: int):
                        "errors there of the text chosen above, in their language's colour. Lanes "
                        "below zero hold stops whose errors are not counted. Grey bands were not "
                        "answered: a gap, not agreement. Hollow dots are the owner's trial "
-                       "answers. Click a dot to open its stop and move the text to it.",
+                       "answers. Drag across the strip to show that stretch below; click a dot "
+                       "to open its stop and move the text to it.",
                   wide=True),
-            panel("What was said", html.Div(id="lecture-text", className="lecture-text"),
+            panel("What was said", html.Div(id="lecture-cut"),
+                  html.Div(id="lecture-text", className="lecture-text"),
                   html.Div(id="lecture-notes"), text_key(), wide=True,
                   tools=[html.Button("‹ Earlier", id="lecture-earlier", n_clicks=0,
                                      className="step"),
                          html.Span(id="lecture-where", className="where"),
                          html.Button("Later ›", id="lecture-later", n_clicks=0,
                                      className="step")]),
-            dcc.Store(id="lecture-window", data={"lecture": lecture, "start": 0.0}),
-        ])
+            dcc.Store(id="lecture-window", data={part: view[part] for part in (*VIEW, "note")}),
+        ], className="lecture-page")
 
     def text_key():
         def item(sample, label):
@@ -791,45 +816,78 @@ def build(tables, checked: int):
                  "not settled: the transcript's words, unchecked"),
         ], className="legend text-key")
 
-    def window_start(window, lecture):
-        return window["start"] if window and window.get("lecture") == lecture else 0.0
+    @app.callback(Output("lecture-title", "children"), Input("lecture-window", "data"))
+    def lecture_title(view):
+        return tables.titles.get(view["lecture"], view["lecture"])
 
-    @app.callback(Output("lecture-title", "children"), Input("lecture-pick", "value"))
-    def lecture_title(lecture):
-        return tables.titles.get(lecture, lecture)
-
-    # The stretch: Earlier and Later step by its length; a dot outside it moves it there; another
-    # lecture starts at its beginning. The drag selection on the strip is slice 4.
+    # The view, held in `lecture-window`. Earlier and Later step by the stretch's own length; a
+    # drag across the strip (its range, in the strip's `selectedData`) chooses the stretch; a dot
+    # outside the stretch moves it there, its length kept; another lecture starts at its
+    # beginning. Every output is on this page, so Dash keeps it from running when the page
+    # appears (an output elsewhere would make it run, and its "no change" would then hold back
+    # the strip and the text, which wait on the view).
     @app.callback(Output("lecture-window", "data"),
                   Input("lecture-earlier", "n_clicks"), Input("lecture-later", "n_clicks"),
-                  Input("tape-graph", "clickData"), Input("lecture-pick", "value"),
+                  Input("tape-graph", "clickData"), Input("tape-graph", "selectedData"),
+                  Input("lecture-pick", "value"), Input("lecture-marks", "value"),
                   State("lecture-window", "data"), prevent_initial_call=True)
-    def lecture_moved(_earlier, _later, click, lecture, window):
-        seconds, start = tape_length(lecture), window_start(window, lecture)
-        trigger = ctx.triggered_id
-        if trigger == "lecture-earlier":
-            start -= views.STRETCH
-        elif trigger == "lecture-later":
-            start += views.STRETCH
-        elif trigger == "tape-graph":
+    def lecture_moved(_earlier, _later, click, selected, lecture, marks, view):
+        view = dict(view)
+        seconds = tape_length(view["lecture"])
+        trigger, note = ctx.triggered_id, None
+        if trigger == "lecture-pick":
+            if lecture == view["lecture"]:
+                return no_update
+            seconds = tape_length(lecture)
+            view["lecture"] = lecture
+            view["start"], view["end"] = views.stretch(0.0, seconds)
+        elif trigger == "lecture-marks":
+            if marks == view["marks"]:
+                return no_update
+            view["marks"] = marks
+            note = view.get("note")
+        elif trigger in ("lecture-earlier", "lecture-later"):
+            view["start"], view["end"] = views.step(
+                view["start"], view["end"], seconds, 1 if trigger == "lecture-later" else -1)
+        elif "tape-graph.selectedData" in ctx.triggered_prop_ids:
+            # Only a range chooses. Plotly also reports a selection with no range: one with no
+            # stops each time the strip is redrawn after a drag.
+            if not selected or "x" not in (selected.get("range") or {}):
+                return no_update
+            low, high = sorted(60 * x for x in selected["range"]["x"])
+            chosen = views.dragged(low, high, seconds)
+            if not chosen:
+                return no_update
+            view["start"], view["end"], note = chosen["start"], chosen["end"], chosen["note"]
+        else:
             if not click or not click.get("points"):
                 return no_update
             at = click["points"][0]["x"] * 60
-            low, high = views.stretch(start, seconds)
-            if low <= at < high:
+            if view["start"] <= at < view["end"]:
                 return no_update
-            start = views.stretch_at(at, seconds)[0]
-        return {"lecture": lecture, "start": views.stretch(start, seconds)[0]}
+            view["start"], view["end"] = views.stretch_at(at, seconds,
+                                                          view["end"] - view["start"])
+        view["note"] = note
+        return view
+
+    # The address follows the view. Each move adds a step to the browser's history, as a page of
+    # a list does. An address that already asks for the view shown is left as it is: a bare
+    # `/lecture`, or one with a part the page refused, until the view moves.
+    @app.callback(Output("url", "search"), Input("lecture-window", "data"),
+                  State("url", "search"), prevent_initial_call=True)
+    def address_follows(view, search):
+        if same_view(views.view_from_address(tables, search), view):
+            return no_update
+        return views.address(view)
 
     @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
-                  Output("tape-key", "children"), Input("lecture-pick", "value"),
-                  Input("lecture-marks", "value"), Input("lecture-window", "data"))
-    def strip_view(lecture, marks, window):
+                  Output("tape-key", "children"), Input("lecture-window", "data"))
+    def strip_view(view):
         try:
-            found = tape(lecture, marks)
+            found = tape(view["lecture"], view["marks"])
         except views.Refused as refusal:
             return go.Figure(), html.Div(str(refusal), className="refusal"), None
-        low, high = views.stretch(window_start(window, lecture), tape_length(lecture))
+        low, high = view["start"], view["end"]
         summary = html.Div([
             html.Span(f"{found['minutes']:.1f} minutes"),
             html.Span(f"{found['settled_stops']:,} of {found['stops']:,} stops settled"),
@@ -879,7 +937,9 @@ def build(tables, checked: int):
                         "color": colour(group) if counted else "#c2c2c2",
                         "line": {"color": "#ffffff", "width": 1.5},
                         "symbol": ["circle-open" if p["owner_trial"] else "circle"
-                                   for p in points]}))
+                                   for p in points]},
+                # A drag chooses a stretch of time, not stops: no dot dims while it is drawn.
+                unselected={"marker": {"opacity": 1}}))
         for gap in found["gaps"]:
             figure.add_vrect(x0=gap["from_minute"],
                              x1=max(gap["to_minute"], gap["from_minute"] + 0.05),
@@ -889,36 +949,47 @@ def build(tables, checked: int):
         step = max(1, top // 5)
         ticks = list(range(0, top + 1, step))
         names = dict(LANES)
+        # A drag across the strip chooses the stretch: plotly's select mode, across only, so its
+        # box runs the strip's full height, in the stretch's blue. A click on a dot still opens
+        # its stop (plotly's default click mode, "event"). Both axes are fixed: nothing zooms.
         figure.update_layout(graph_layout(
             300, margin={"l": 150, "r": 24, "t": 8, "b": 40},
-            xaxis=axis(range=[0, found["minutes"]], title="minutes into the lecture"),
+            dragmode="select", selectdirection="h",
+            newselection={"line": {"color": COLOURS["english"], "width": 1, "dash": "solid"}},
+            activeselection={"fillcolor": COLOURS["english"], "opacity": 0.12},
+            xaxis=axis(range=[0, found["minutes"]], title="minutes into the lecture",
+                       fixedrange=True),
             yaxis=axis(tickvals=[depth[lane] for lane in lanes] + ticks,
                        ticktext=[names[lane] for lane in lanes] + [str(t) for t in ticks],
                        range=[-(len(lanes) + 0.6) * unit, top + 0.8],
-                       title="errors at the stop")))
+                       title="errors at the stop", fixedrange=True)))
         return figure
 
+    # A drag longer than `views.LONGEST` is cut, and says so above the text, where the eye goes
+    # after the drag: under ten minutes of text it would not be seen.
     @app.callback(Output("lecture-text", "children"), Output("lecture-where", "children"),
                   Output("lecture-notes", "children"), Output("lecture-earlier", "disabled"),
-                  Output("lecture-later", "disabled"), Input("lecture-pick", "value"),
-                  Input("lecture-marks", "value"), Input("lecture-window", "data"))
-    def text_view(lecture, marks, window):
+                  Output("lecture-later", "disabled"), Output("lecture-cut", "children"),
+                  Input("lecture-window", "data"))
+    def text_view(view):
+        lecture, low, high = view["lecture"], view["start"], view["end"]
         seconds = tape_length(lecture)
-        low, high = views.stretch(window_start(window, lecture), seconds)
         where = f"{views.clock(low)} to {views.clock(high)} of {views.clock(seconds)}"
-        found = views.lecture_text(tables, lecture, marks=marks, start=low, end=high)
+        found = views.lecture_text(tables, lecture, marks=view["marks"], start=low, end=high)
+        cut = html.P(view["note"], className="note boxed") if view.get("note") else None
         if found["refusal"]:
-            return (html.Div(found["refusal"], className="refusal"), where, None, True, True)
-        notes = [html.P(f"#{entry['stop']} lies near {views.clock(entry['start'])} and could not "
-                        "be placed in the text; its own panel says why.", className="note")
-                 for entry in found["unplaced"]]
+            return (html.Div(found["refusal"], className="refusal"), where, None, True, True, cut)
+        notes = [
+            html.P(f"#{entry['stop']} lies near {views.clock(entry['start'])} and could not "
+                   "be placed in the text; its own panel says why.", className="note")
+            for entry in found["unplaced"]]
         if found["elevenlabs_words"]:
             notes.append(html.P("ElevenLabs's word beside a never-asked word cannot be shown: "
                                 f"{found['elevenlabs_words']}.", className="note boxed"))
         runs = views.text_runs(found)
         body = text_children(runs) if runs else html.P("Nothing in this stretch.",
                                                        className="note")
-        return body, where, notes or None, low <= 0, high >= seconds
+        return body, where, notes or None, low <= 0, high >= seconds, cut
 
     def text_children(runs):
         """Each run as an inline span, so a stop's words wrap with the sentence; a stop's run

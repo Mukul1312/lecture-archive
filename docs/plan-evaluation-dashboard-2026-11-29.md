@@ -1617,6 +1617,154 @@ The singular was added to the strip test and seen failing before the code change
 "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and 'Step 4'), then
 sections 2k, 2l, 2m and 2n. Then do Step 4, slice 4 only."
 
+## 2o. Update, 9 December 2026: Step 4, slice 4, the drag and the address (build chat)
+
+**Built, tests passing, checked in Chrome, committed and not pushed.** Slice 3's first limit is
+gone: the address now follows the view.
+
+**The drag.** Dragging across the strip chooses the stretch the text shows.
+
+- It is plotly's own select mode, across only (`dragmode="select"`, `selectdirection="h"`). The
+  box runs the strip's full height in the stretch's blue, and no dot dims while it is drawn.
+  Clicking a dot still opens its stop: plotly's default click mode, `"event"`.
+- `views.dragged` turns the range into seconds: the start rounded down, the end rounded up,
+  both inside the tape. A drag of no width chooses nothing.
+- **Ten minutes at most** (`views.LONGEST`; decision 2: never the whole lecture). A longer drag
+  keeps its start and is cut, and a note above the text says so: "5:00 to 50:00 was chosen. The
+  text shows 10 minutes at most at once, so it runs 5:00 to 15:00."
+  - Measured on the three longest lectures before choosing it: ten minutes is at most 436 KB of
+    runs and 424 runs, made in 12 ms.
+  - In Chrome, the 5:00 to 15:00 text of BG 3.37 (353 runs) was on screen about 1.5 s after the
+    mouse was let go, the round trip to the server included.
+- Earlier and Later step by the stretch's own length (`views.step`), and a dot outside the
+  stretch moves it there keeping its length. So after a four-minute drag, the text moves four
+  minutes at a time.
+
+**The address.** `/lecture?lecture=<key>&marks=elevenlabs|published&from=m:ss&to=m:ss`.
+
+- `views.address` writes it and `views.view_from_address` reads it. `to` is written rounded up to
+  the second, so an address read back gives the same view.
+- A missing part takes its default: the first lecture, ElevenLabs, two minutes from `from` (or
+  ending at `to`).
+- A bad part is refused by name, in red above the picker, with what is shown instead: an
+  unknown lecture (its `from` and `to` are then dropped), unknown marks, a time that is not one
+  (`"abc"`, `"4:61"`), a start past the end, an end before the start. An address the page refused
+  stays as it was typed until the view moves.
+- A link or a reload opens the same view. Each move adds a step to the browser's history (Dash's
+  `dcc.Location` always adds one when a callback writes it), so Back returns to the view before.
+- **Two callbacks, on purpose.** `lecture_moved` writes the view into the `lecture-window`
+  store, and `address_follows` writes the address from it. Dash runs a callback whose output is
+  outside the page when the page appears. Its "no change" then held back the strip and the text,
+  which wait on the view, and the first try loaded an empty page.
+
+**The panel no longer covers the strip.** While the stop panel is open, the Lecture page narrows
+to sit beside it, and the strip redraws to the narrower width. Every dot can be clicked with the
+panel open. This is a CSS rule on `body:has(#drawer.open)`, at 1100 px wide and over; below that
+the panel lies over the page, as on the other pages.
+
+**Plotly's select mode was dropped, tested, and restored.** This is recorded because this chat
+first described it wrongly.
+
+- Mid-slice, two clicks failed in Chrome with select mode on. A click on the rightmost dot, with
+  the panel open, was taken as a drag "41:12 to 58:18". Later, clicks on dots stopped reaching
+  the page at all. Select mode was replaced by a script of our own (`assets/strip.js`), with the
+  note that plotly's select mode misbehaved in Chrome.
+- Mukul asked whether select mode had been used as its documentation says. It had:
+  `dragmode="select"`, `selectdirection="h"` and the default `clickmode="event"`, which plotly's
+  reference says sends `plotly_click` (and, in select mode, an empty `plotly_selected`).
+- Then it was tested, three ways:
+  1. A bare page with the same plotly.js (4.1.1) and the same settings, narrowing and redrawing
+     on each click as the panel makes the strip do. Every click arrived, the rightmost dot
+     included, and a drag gave its range.
+  2. The app, with select mode switched back on from the browser and every event logged. The
+     same sequences, the one that had failed included, all worked.
+  3. The app with the code restored, in the check below.
+- So the note was wrong. Neither plotly nor the settings was shown to be at fault, and **the
+  two failures are not explained**. They did not come back in about 10 clicks and 4 drags in
+  the app with select mode on.
+- What plotly's code does show: in select mode, a click waits for plotly's selection throttle
+  before `plotly_click` is sent, and `Plotly.purge` clears every plot's throttles without
+  releasing what waits on them. That would lose a click, but it was not seen to happen. If
+  clicks on the strip stop opening stops, look there first, and note what was done just before.
+- `strip.js` was deleted, and the strip uses select mode as documented.
+
+**Checked in Chrome (`ui-ux-design` skill loaded), on port 8061, after the restore.** Each of
+these was done in the browser and seen working:
+
+- a link with `from` and `to` opens that view, and the address follows every move;
+- clicking a dot: the panel opens, the strip narrows to 744 px beside it, the text moves;
+- the rightmost dot with the panel open (the case slice 3's check found);
+- the same dot twice: no move and no step in the history;
+- a drag with the panel open: 10:00 to 14:00 gave 9:57 to 14:01;
+- a click after a drag, and a click after Escape (the strip widens back to 1308 px);
+- a drag from 5:00 to 50:00: cut, with the note above the text; Later from there gave 15:00 to
+  25:00 and the note went;
+- the lecture picker: the new lecture at 0:00 to 2:00, the switch kept;
+- a bad address (`lecture=nowhere&marks=whisper&from=abc`): both refused by name, the first
+  lecture shown;
+- the Lectures page's "Lecture" link, and the bare Lecture tab;
+- a dot's hover at the strip's right edge with the panel open: it opens to the left, clear of
+  the panel.
+
+The browser console showed no errors from the app. Back, reload, Earlier and the switch keeping
+the stretch were checked earlier in this chat, also with select mode, and not again after the
+last changes.
+
+**Found in Chrome and fixed.**
+
+| Found | Fix |
+|---|---|
+| The page loaded empty | The address is written by its own callback (above) |
+| With the panel open, the right part of the strip lay under it | The page narrows beside the open panel |
+| The cut note sat under ten minutes of text, about 2,000 px down | It sits above the text |
+
+**Limits.**
+
+- **Every move is a step in the history**, so Back walks through each drag and click. Replacing
+  the step instead would take a line of our own JavaScript. It is Mukul's to decide, and it was
+  not done.
+- **The two click failures above are not explained.**
+- **The cut note is not in the address.** A reload of a cut stretch shows the stretch without
+  the note.
+- **There is no way back to two minutes** after a drag, except dragging two minutes or picking
+  the lecture again: the stretch keeps its length on purpose.
+- **Touch** was not checked.
+- **Typing in the lecture picker's search box** is still not checked (2n).
+- The callbacks and the select mode have no automated test. They were checked in Chrome only.
+
+**Tests:** 77 in `tests/eval_app`, the 70 before and 7 new, written first. The first run of the 9
+`Stretch` and `Address` tests had 7 errors and 1 failure, because the functions did not exist.
+
+- 3 new in `Stretch`: `step`, `dragged`, and the cut of a long drag. The two older ones gained
+  cases (a stretch at the tape's end; `stretch_at` with a length).
+- 4 in the new `Address`: an address read back, partial addresses, a long stretch cut with its
+  note, and the refusals.
+- One test expected the wrong thing and was corrected. A drag inside one second (300.1 to 300.4)
+  chooses 300 to 301; only a drag of no width chooses nothing.
+
+**Not done here:** nothing was written under `data/reference`, and nothing was pushed. Ports
+8060, 8062 and 8063 were left alone; the app ran on 8061.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 77 tests, OK.
+2. Start the app: `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8061`.
+3. Open `http://127.0.0.1:8061/lecture?lecture=bg-3-37-the-duty-of-a-human-being-brisbane&from=40:00&to=42:00`.
+   The text shows 40:00 to 42:00, and the blue band sits there on the strip.
+4. Drag across the strip from about minute 10 to minute 14. The band, the text and the address
+   move to about 9:57 to 14:01.
+5. Click the dot near minute 45. The panel opens and the strip narrows beside it. Click the
+   rightmost dot, near minute 58: its stop opens without the panel closing.
+6. Press Back: the view before returns. Reload: the same view.
+7. Drag from minute 5 to minute 50. The text runs 5:00 to 15:00, with a note above it saying
+   why.
+8. Open `http://127.0.0.1:8061/lecture?lecture=nowhere&from=abc`. A red note names the lecture
+   it does not hold, and the first lecture is shown.
+
+**Next: slice 5,** the whole lecture's audio, with the highlight following it. Paste: "Read
+`docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and 'Step 4'), then sections
+2k to 2o. Then do Step 4, slice 5 only."
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

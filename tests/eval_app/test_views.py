@@ -1103,17 +1103,110 @@ class LectureText(Folder):
 
 
 class Stretch(unittest.TestCase):
-    """The stretch of the lecture the text shows, until the strip's drag selection (slice 4)."""
+    """The stretch of the lecture the text shows: two minutes to begin with, or what is dragged
+    on the strip (slice 4). It starts on a whole second and ends on one, or with the tape, so the
+    page address can hold it exactly."""
 
     def test_the_stretch_stays_inside_the_tape(self):
         self.assertEqual(views.stretch(-5, 600), (0, 120))
         self.assertEqual(views.stretch(550, 600), (480, 600))
         self.assertEqual(views.stretch(0, 90), (0, 90))
+        # A start between seconds goes back to the second; the last stretch ends with the tape.
+        self.assertEqual(views.stretch(30.7, 600), (30, 150))
+        self.assertEqual(views.stretch(900, 1000.5), (881, 1000.5))
 
     def test_a_stretch_around_a_moment_starts_a_quarter_before_it(self):
         self.assertEqual(views.stretch_at(300, 600), (270, 390))
         self.assertEqual(views.stretch_at(10, 600), (0, 120))
         self.assertEqual(views.stretch_at(590, 600), (480, 600))
+        self.assertEqual(views.stretch_at(300, 600, 40), (290, 330))
+
+    def test_earlier_and_later_step_by_the_stretchs_own_length(self):
+        self.assertEqual(views.step(250, 372, 1000.5, 1), (372, 494))
+        self.assertEqual(views.step(250, 372, 1000.5, -1), (128, 250))
+        self.assertEqual(views.step(60, 182, 1000.5, -1), (0, 122))
+        # The last stretch is a little short of two minutes: stepping back keeps two minutes.
+        self.assertEqual(views.step(881, 1000.5, 1000.5, -1), (761, 881))
+
+    def test_a_dragged_stretch_is_what_was_dragged_to_the_whole_second(self):
+        self.assertEqual(views.dragged(250.4, 371.2, 1000.5),
+                         {"start": 250, "end": 372, "note": None})
+        self.assertEqual(views.dragged(900.2, 1000.5, 1000.5),
+                         {"start": 900, "end": 1000.5, "note": None})
+        # A drag with no width has nothing in it; one inside a second is that second.
+        self.assertIsNone(views.dragged(300.1, 300.1, 1000.5))
+        self.assertEqual(views.dragged(300.1, 300.4, 1000.5),
+                         {"start": 300, "end": 301, "note": None})
+
+    def test_a_dragged_stretch_longer_than_the_text_shows_at_once_is_cut_and_says_so(self):
+        found = views.dragged(60, 1000, 1000.5)
+        self.assertEqual((found["start"], found["end"]), (60, 60 + views.LONGEST))
+        self.assertIn("1:00 to 16:40", found["note"])
+        self.assertIn(f"{views.LONGEST / 60:.0f} minutes at most", found["note"])
+
+
+class Address(Folder):
+    """The page address holds the view, so a link or a reload opens the same place (slice 4)."""
+
+    def setUp(self):
+        super().setUp()
+        write_tables(self.folder)
+        write_clips(self.clips, tape_seconds=1000.5)
+        self.tables = views.load(self.folder)
+
+    def view(self, search):
+        return views.view_from_address(self.tables, search, clips=self.clips)
+
+    def test_the_address_holds_the_view_and_gives_it_back(self):
+        self.assertEqual(views.address({"lecture": LECTURE, "marks": "published", "start": 250,
+                                        "end": 372}),
+                         f"?lecture={LECTURE}&marks=published&from=4:10&to=6:12")
+        for shown in ({"lecture": LECTURE, "marks": "elevenlabs", "start": 0, "end": 120},
+                      {"lecture": LECTURE, "marks": "published", "start": 250, "end": 372},
+                      # The last stretch ends with the tape, between two seconds.
+                      {"lecture": LECTURE, "marks": "elevenlabs", "start": 881, "end": 1000.5},
+                      {"lecture": QUIET, "marks": "elevenlabs", "start": 0, "end": 60}):
+            found = self.view(views.address(shown))
+            self.assertEqual({part: found[part] for part in shown}, shown)
+            self.assertIsNone(found["refusal"])
+            self.assertIsNone(found["note"])
+
+    def test_an_address_with_less_in_it_opens_where_it_says_and_two_minutes_on(self):
+        first = sorted(self.tables.titles, key=lambda lecture: self.tables.short[lecture])[0]
+        self.assertEqual(self.view(""), {"lecture": first, "marks": "elevenlabs", "start": 0,
+                                         "end": 120, "note": None, "refusal": None})
+        found = self.view(f"?lecture={LECTURE}&from=4:41")
+        self.assertEqual((found["start"], found["end"]), (281, 401))
+        found = self.view(f"?lecture={LECTURE}&from=281&to=0:05:00")
+        self.assertEqual((found["start"], found["end"]), (281, 300))
+        # Past the end of the tape is to the end.
+        found = self.view(f"?lecture={LECTURE}&from=16:00&to=20:00")
+        self.assertEqual((found["start"], found["end"], found["refusal"]), (960, 1000.5, None))
+
+    def test_a_stretch_longer_than_the_text_shows_at_once_is_cut_and_says_so(self):
+        found = self.view(f"?lecture={LECTURE}&from=1:00&to=15:00")
+        self.assertEqual((found["start"], found["end"]), (60, 60 + views.LONGEST))
+        self.assertIn("1:00 to 15:00", found["note"])
+        self.assertIsNone(found["refusal"])
+
+    def test_an_address_the_page_cannot_follow_is_refused_by_name_and_the_rest_is_kept(self):
+        found = self.view("?lecture=nowhere&from=4:00")
+        self.assertIn('"nowhere"', found["refusal"])
+        self.assertNotEqual(found["lecture"], "nowhere")
+        self.assertEqual((found["start"], found["end"]), (0, 120))
+        found = self.view(f"?lecture={LECTURE}&marks=whisper&from=4:00")
+        self.assertIn('"whisper"', found["refusal"])
+        self.assertEqual((found["marks"], found["start"]), ("elevenlabs", 240))
+        for search, said in ((f"?lecture={LECTURE}&marks=published&from=abc", '"abc" is not a time'),
+                             (f"?lecture={LECTURE}&marks=published&from=4:61", '"4:61" is not a time'),
+                             (f"?lecture={LECTURE}&marks=published&from=17:00",
+                              "past the end of this lecture at 16:40"),
+                             (f"?lecture={LECTURE}&marks=published&from=6:00&to=4:00",
+                              "ends before it starts")):
+            found = self.view(search)
+            self.assertIn(said, found["refusal"] or "", search)
+            self.assertEqual((found["lecture"], found["marks"], found["start"], found["end"]),
+                             (LECTURE, "published", 0, 120), search)
 
 
 class SaidMarked(unittest.TestCase):

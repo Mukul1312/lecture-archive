@@ -27,11 +27,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode
 
 from scripts.reaching_words import Reached
 from scripts.reaching_words import fold as fold_word
@@ -1756,20 +1758,128 @@ def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo:
 
 # The page draws the running text as runs: one stop's words together in a light outline, which a
 # click opens, and the words between stops that no stop asks about together in grey.
-STRETCH = 120.0   # seconds of the lecture the text shows at once, until the strip's drag (slice 4)
+STRETCH = 120.0   # seconds of the lecture the text shows to begin with
+# The longest stretch the text shows at once (decision 2: never the whole lecture). Measured on
+# the three longest lectures: ten minutes is at most 436 KB of runs and 424 runs, made in 12 ms.
+LONGEST = 600.0
 ERRORS = ("wrong", "missing", "extra")
 
 
 def stretch(start: float, seconds: float, length: float = STRETCH) -> tuple[float, float]:
-    """The stretch the text shows: `length` seconds from `start`, kept inside a tape of `seconds`."""
-    length = min(length, seconds)
-    start = max(0.0, min(start, seconds - length))
-    return start, start + length
+    """The stretch the text shows: `length` seconds from `start`, kept inside a tape of `seconds`.
+
+    It starts on a whole second, and ends on one or with the tape, so the page address holds it
+    exactly (`address`). The last stretch ends with the tape."""
+    length = min(float(math.ceil(length)), seconds)
+    last = max(0.0, float(math.ceil(seconds - length)))
+    start = min(float(math.floor(max(start, 0.0))), last)
+    return start, min(start + length, seconds)
 
 
 def stretch_at(at: float, seconds: float, length: float = STRETCH) -> tuple[float, float]:
     """A stretch with the moment `at` a quarter of the way in, so what leads up to it shows too."""
     return stretch(at - length / 4, seconds, length)
+
+
+def step(start: float, end: float, seconds: float, direction: int) -> tuple[float, float]:
+    """Earlier (-1) or Later (1): the next stretch of the same length, the whole second above it
+    when the last one ended with the tape."""
+    length = math.ceil(end - start)
+    return stretch(start + direction * length, seconds, length)
+
+
+def dragged(low: float, high: float, seconds: float) -> dict | None:
+    """The stretch dragged on the strip, from `low` to `high` seconds, out to whole seconds and
+    cut to `LONGEST` from its start, with a `note` saying so. None when it has no width."""
+    low, high = max(0.0, low), min(high, seconds)
+    if high <= low:
+        return None
+    return _cut(float(math.floor(low)), min(float(math.ceil(high)), seconds))
+
+
+def _cut(start: float, end: float) -> dict:
+    if end - start <= LONGEST:
+        return {"start": start, "end": end, "note": None}
+    return {"start": start, "end": start + LONGEST,
+            "note": f"{clock(start)} to {clock(end)} was chosen. The text shows "
+                    f"{LONGEST / 60:.0f} minutes at most at once, so it runs "
+                    f"{clock(start)} to {clock(start + LONGEST)}."}
+
+
+# ---- the page address ------------------------------------------------------------------------
+# The Lecture page's address holds its view: the lecture, whose errors are marked, and the
+# stretch, as `?lecture=<key>&marks=published&from=4:10&to=6:12`. A link or a reload then opens
+# the same place, and a reader can write one by hand ("from=4:41").
+
+def address(view: dict) -> str:
+    """The address's query for a view. `to` is the end's whole second above, so a stretch that
+    ends with the tape between two seconds comes back ending with the tape."""
+    return "?" + urlencode({"lecture": view["lecture"], "marks": view["marks"],
+                            "from": clock(view["start"]), "to": clock(math.ceil(view["end"]))},
+                           safe=":")
+
+
+def seconds_in(text: str) -> float | None:
+    """`4:41`, `1:02:03` or `281` as seconds; None for anything else."""
+    found = re.fullmatch(r"(\d+)(?::(\d{2}))?(?::(\d{2}))?", text.strip())
+    if not found:
+        return None
+    parts = [int(part) for part in found.groups() if part is not None]
+    if any(part >= 60 for part in parts[1:]):
+        return None
+    total = 0
+    for part in parts:
+        total = total * 60 + part
+    return float(total)
+
+
+def view_from_address(tables: Tables, search: str, clips: Path = CLIPS) -> dict:
+    """The view an address asks for: `lecture`, `marks`, `start`, `end`, a `note` when the stretch
+    was cut to `LONGEST`, and a `refusal` naming each part the page cannot follow.
+
+    A part that is missing takes its default: the first lecture by short name, ElevenLabs's
+    errors, and two minutes from `from`, from the start, or before `to`. A part that cannot be
+    followed is refused by name, and the page then opens with the default for that part (a
+    lecture it does not hold, with the first lecture at its start)."""
+    asked = {name: values[0] for name, values in parse_qs((search or "").lstrip("?")).items()}
+    refused = []
+    lecture = asked.get("lecture")
+    if lecture is not None and lecture not in tables.titles:
+        refused.append(f'The address names a lecture these tables do not hold, "{lecture}".')
+        lecture = None
+        asked.pop("from", None), asked.pop("to", None)
+    if lecture is None:
+        lecture = sorted(tables.titles, key=lambda one: tables.short[one])[0]
+    marks = asked.get("marks", "elevenlabs")
+    if marks not in SYSTEMS:
+        refused.append(f'The address asks for the errors of "{marks}"; the page marks those of '
+                       f'{" or ".join(SYSTEMS)}.')
+        marks = "elevenlabs"
+    seconds = tape_seconds(lecture, tables, clips)[0]
+    start, end = stretch(0.0, seconds)
+    note = None
+    times = {part: asked[part] for part in ("from", "to") if part in asked}
+    found = {part: seconds_in(text) for part, text in times.items()}
+    bad = [f'"{times[part]}"' for part, value in found.items() if value is None]
+    if bad:
+        refused.append(f"{' and '.join(bad)} {'is' if len(bad) == 1 else 'are'} not a time: write "
+                       "minutes and seconds, as 4:41.")
+    elif found:
+        low = found.get("from", found.get("to", 0.0) - STRETCH)
+        high = min(found.get("to", low + STRETCH), seconds)
+        if low >= seconds:
+            refused.append(f"The address starts at {clock(low)}, past the end of this lecture at "
+                           f"{clock(seconds)}.")
+        elif high <= low:
+            refused.append(f"The address's stretch ends before it starts: {clock(low)} to "
+                           f"{clock(high)}.")
+        else:
+            cut = _cut(math.floor(max(low, 0.0)), high)
+            start, end, note = float(cut["start"]), cut["end"], cut["note"]
+    if refused:
+        refused.append(f"Shown instead: {clock(start)} to {clock(end)}.")
+    return {"lecture": lecture, "marks": marks, "start": start, "end": end, "note": note,
+            "refusal": " ".join(refused) or None}
 
 
 def text_runs(found: dict) -> list[dict]:

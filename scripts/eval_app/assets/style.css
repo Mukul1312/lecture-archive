@@ -213,6 +213,12 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 .switch .dash-options-list-option.selected,.switch .dash-options-list-option.selected *{color:#ffffff}
 .switch label:has(input:focus-visible){outline:2px solid #338ced;outline-offset:-2px}
 
+/* The Lecture page stays clear of the stop panel while it is open, the strip as well as the text,
+   so every dot can still be clicked; the strip redraws to the narrower width. 620px is the
+   panel's 560, the page's 20 of padding and a gap. Below 1100px there is no room beside the
+   panel, and it lies over the page as on the other pages. */
+@media(min-width:1100px){body:has(#drawer.open) .lecture-page{max-width:calc(100vw - 620px)}}
+
 @media(prefers-reduced-motion:reduce){.drawer{transition:none}}
 @media(max-width:900px){.grid-2,.shapes{grid-template-columns:minmax(0,1fr)}.scope{display:none}.topbar{gap:12px}}
 @media(max-width:600px){.page{padding:12px}.context{display:none}.tile-value{font-size:32px}.picker{width:100%}}
