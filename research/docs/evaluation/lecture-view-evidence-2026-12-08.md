@@ -63,6 +63,19 @@ subtraction would move the English figure from 5.66% to about 5.3 to 5.4%. That 
 not the estimator's output. In Sanskrit and Bengali the effect is 1 to 4 words.
 [Section 1](#1-e1-stops-that-overlap-in-time).
 
+> **Corrected later on 8 December 2026, when the exact part was fixed** (section 2l of
+> `docs/plan-evaluation-dashboard-2026-11-29.md`). `e1b_reach.py` has three defects, found by
+> reading the ten stops where it and `scripts/reaching_words.py` disagree:
+>
+> - it numbered published words by their place in a list, not in the transcript;
+> - a second alignment over part of a stop misaligned;
+> - its ElevenLabs walk jumped agreed words.
+>
+> Measured again, the exact part is 31 errors charged twice and 29 outside the stop for
+> ElevenLabs, 27 and 19 for the published text, and 31 heard words counted twice, not 37 + 22,
+> 33 + 13 and 37. The estimator, run again in memory on the same export and rules, gives English
+> 5.41% (3.16% to 9.28%), 1,269 errors over 23,442 words. The other routes below are unchanged.
+
 **Decision 4, never-asked words in grey.** **5,320 published words belong to no stop, and nearly
 half of the Sanskrit text is among them.**
 
@@ -196,7 +209,8 @@ Two seeded random samples of overlapping pairs were read in the packages.
 Four searches look for the ways a word can be settled twice. They found 3 of the 4 English
 conflicts in the random samples (not S12).
 
-1. **A typed fix that reaches into its neighbour** (`e1b_reach.py`). It matches each word of a
+1. **A typed fix that reaches into its neighbour** (`e1b_reach.py`; its figures are corrected in
+   [the answer](#the-answer), under decision 7). It matches each word of a
    typed fix to one word in the lecture's two texts, by position (the `Streams` class), and
    counts a word as settled twice only when two stops claim that same word. The first attempt
    matched by text and time, and the lecturer's own repetitions fooled it ("please give me" three

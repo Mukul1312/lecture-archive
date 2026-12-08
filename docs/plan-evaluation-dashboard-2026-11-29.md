@@ -1146,6 +1146,150 @@ console or the server's log.
 "just" and settled "you have just" over #0080's place), but the panel counts nothing: the double
 count stays the separate chat's.
 
+## 2l. Update, 8 December 2026: the exact part of the double count (its own chat)
+
+**Built and committed, tests passing. Nothing under `data/reference` is written yet.** The
+tables on disk are still 0.2 and still hold the double count. They are rebuilt only after
+Mukul answers the two questions at the end of this section.
+
+**The rule.** A settled text can hold words beyond its stop's own words: a typed fix types what
+the clip played, and the clip runs past the stop. For each such word:
+
+- **Another settled stop also holds it:** it is taken out of this stop's settled text and
+  counted once, in the stop that owns it. Arrival address #0185 typed "it is not anything of
+  mine", so "anything of" are left to #0040 and "mine" to #0186. #0221 typed "you have just", so
+  "you have" are left to #0080.
+- **No other settled stop holds it:** it stays, and each text's own word for it (the word that
+  text wrote just outside the stop) is counted beside that text's words. A system is no longer
+  charged as missing a word it did write. Arrival address #0206 typed "of it" and keeps "it",
+  which both texts wrote just after the stop and no stop asks about.
+- **Every settled text goes through the rule**, not only typed fixes. Two verse-confirmed stops
+  reach: Cc. Ādi 7.114 #0219 (Bengali) and Cc. Ādi 9.46 #0499 (Sanskrit).
+
+**Where the code is.**
+
+- **`scripts/reaching_words.py`, new.** It uses only the standard library and
+  `scripts.transcript_accuracy`, and it imports in `.venv-eval`, so `views.py` can use it.
+  - `lecture_reach(package, settled)` gives each stop its `Reached` words: the word's place in
+    the answer (`at`), its `side`, the word it stands for in each text (text, the stops holding
+    it, index in the package transcript, times), and `settled_by`.
+  - `counted()` gives the texts that are counted. `Reached.as_row()` and `from_row()` convert
+    to and from the tables' row.
+  - **For slice 2:** show a reached word in the stop that `settled_by` names, or in the reaching
+    stop when that list is empty. `published.transcript` is the word's place in the package
+    transcript. A kept word can be one no stop asks about; it is then heard, in the reaching
+    stop.
+- **`scripts/review_import.py`.** `reached_words` and `counted_stop`; the import scores the
+  counted texts. The results format stays `review-results/0.2`: the contract leaves how the
+  numbers are computed to this repository.
+- **`scripts/eval_tables.py`, tables `eval-tables/0.3`.** A row's `settled`, `elevenlabs` and
+  `published` are now the counted texts. So `views.check_strict` and the Speech Data Explorer
+  export agree with the counts by construction. A new field, `reached`, holds the rows above;
+  `difference` and the confidences still describe the stop's own words (§4.1).
+  `scripts/reaching_words.py` is in `CODE_FILES`.
+
+**How a reached word is found.** This is the method of the evidence page's `e1b_reach.py`, with
+three of its defects fixed:
+
+1. **Own words.** The stop's own words are matched to the answer's words, against each text
+   separately.
+2. **Walking outward.** The answer's words before the first match and after the last are walked
+   outward one word at a time, in two streams:
+   - the ElevenLabs stream: every stop's ElevenLabs words and the transcript's, in time order;
+   - the published stream: the package transcript's published words.
+
+   No word is skipped. The walk stops at a word that differs, or at a word of the stop itself.
+3. **Agreement stops.** An agreement stop's ElevenLabs context stops short of a word of a
+   word-disagreement or verse-check stop. This is how the package builder cut it
+   (`review_package.piece_draft`), so the walk stops there too.
+4. **Naming published words.** A published word is named by its index in the package transcript.
+   A stop whose published version is not its transcript words is refused.
+
+**The evidence script's three defects.** Each was found by reading the ten stops where the
+script and the module disagree. All ten were read, and the module is right in each.
+
+1. **It numbered published words by their place in a list,** which collided with transcript
+   numbers. Evening darshan #1483 was called settled twice ("21") and is not. Four stops missed
+   the published stop that owns the word, or named the wrong one: BG 3.37 #0232, Cc. Ādi 9.46
+   #0267 (the owner is #0923, not #0384) and #0499, and evening darshan #0412.
+2. **A second alignment over part of the stop misaligned:** evening darshan #1215 and #0665,
+   and BG 3.37 #1364.
+3. **The ElevenLabs walk jumped agreed words** in a gap between two ElevenLabs words. BG 3.37
+   #0788 ("All can understand it.") was called settled twice with #0084, and Cc. Ādi 9.46 #1051
+   was too.
+
+**Measured on the TRIAL export `2026-12-07T161906Z`, in memory, nothing written.** These are the
+0.2 tables' rules: unknown stops counted as heard, Mukul's trial answers count, the claim is
+these lectures. 66 words reach, in 48 stops: 33 are settled by a neighbour and 33 are kept. No
+word is kept by two stops. The build's check against the import passes in all ten lectures,
+48 rows change, and the counters still disagree at 7 stops, as before.
+
+| English, behind the figure | ElevenLabs | Published | Evidence page said |
+|---|---:|---:|---|
+| Errors charged twice, taken off | 31 | 27 | 37 and 33 |
+| Errors for words written just outside the stop, taken off | 29 | 19 | 22 and 13 |
+| Words heard and counted twice, taken off | 31 | | 37 |
+
+Other languages: Sanskrit, ElevenLabs 0 + 2 and published 2 + 2; Bengali, 1 each, both for a
+word written outside; mixed, ElevenLabs 1 + 2 and published 1 + 1.
+
+The estimator, run again in memory:
+
+| Figure | Tables 0.2 | With the fix |
+|---|---|---|
+| English | 5.66% (3.34% to 9.60%), 1,329 / 23,473 | **5.41% (3.16% to 9.28%), 1,269 / 23,442** |
+| English, whole lectures only | 4.24%, 708 / 16,709 | 4.01%, 669 / 16,683 |
+| Sanskrit | 30.07%, 531 / 1,766 | 29.97%, 529 / 1,765 |
+| Bengali | 22.31%, 149 / 668 | 22.16%, 148 / 668 |
+
+The evidence page's subtraction said about 5.42%. "Both are right" is unchanged: 103 English
+stops and 162 errors, still Mukul's to decide (2f). The English figure is still not quoted
+outside this project. It is a trial export, and the routes below remain.
+
+**What this does not fix.**
+
+- **A reach that skips or changes a word on the way** stays charged. Evening darshan #1215
+  typed "it. You do it here everyday?". In the published text "here." of #0326 stands between
+  "it" and "You do it here?", so the walk stops at once.
+- **The span-edge, copy and word-order routes:** up to 24 more ElevenLabs errors and 12
+  published ones in English (evidence page). They need stops built differently, or neighbouring
+  stops scored together.
+
+**Tests.**
+
+- `tests/reaching_words`: 15 tests on real words. They cover #0185 and #0221 with their
+  neighbours, kept words, an edge correction that reaches nothing, the #1483 numbering collision,
+  BG 3.37 #0788's repeated words, the row round trip, and the refusal. Written before the
+  module, but first run once it existed, so not seen failing.
+- `tests/review_import`: 2 new tests, seen failing first, on the BG 3.37 example package of
+  `contracts/review/examples/valid`: #0088's answer retyped to reach "lābho" of #0089, and
+  #0175's agreement retyped.
+- `tests/eval_tables`: 5 new tests, seen failing first: #0088's row texts, `reached` and counts,
+  the strict split given back by every row's stored texts, the lecture row against the import,
+  and format 0.3.
+- Run after the change: these three modules (103 tests) and `eval_app`, `eval_clips`,
+  `eval_estimate`, `eval_export_sde`, `review_contract`, `review_dashboard`, `review_findings`,
+  `review_package`, `review_publish`, `review_republish` and `word_errors` (226 tests), all
+  passing.
+
+**What follows from 0.3 before any rebuild.**
+
+- `eval_estimate` takes its format from `eval_tables`, so it now refuses the 0.2 tables on disk.
+- The app still reads only 0.2 (`views.TABLES_FORMAT`). It keeps working on the 0.2 tables and
+  would refuse 0.3.
+
+**Two questions for Mukul before anything is written under `data/reference`:**
+
+1. **How the tables are rebuilt.** As a new version, not over 0.2. The proposal:
+   - Move the 0.2 folder, with its `estimate.json` and `sde/`, to
+     `data/reference/review/eval-tables-0.2/2026-12-07T161906Z/`. It goes outside `eval/`
+     because the estimator and the app take the newest folder in `eval/` by name.
+   - Then write 0.3 to the usual place, and run the estimator again (`--owner-trial count
+     --claim these-lectures`) and the Speech Data Explorer export.
+2. **Whether the app moves to 0.3.** If yes: `views.TABLES_FORMAT`, the app tests' fixture
+   format, and a check in Chrome on port 8061. If not, the app has to be pointed at the moved
+   0.2 folder.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
@@ -1200,7 +1344,8 @@ per-language totals cannot disagree with the results files.
 | `answer` | The kind of the answer that counts, or null | Answer record |
 | `by_role`, `active_seconds`, `answered_at` | Role only; never the id | Answer record |
 | `trial` | True while the import calls the export a trial | Import |
-| `published`, `elevenlabs`, `settled` | The three texts as written; `settled` is null when no text is settled, and empty when the answer is "not the lecturer" | Package versions; `review_import.checked_words` |
+| `published`, `elevenlabs`, `settled` | The three texts as counted (0.3, §2l): the settled text less words another stop settles, and each version's words with its own word for each reached word kept here. `settled` is null when no text is settled, and empty when the answer is "not the lecturer" | Package versions; `review_import.counted_stop` |
+| `reached` | Words the settled text holds beyond the stop's own (0.3, §2l): `at`, `side`, `settled_by`, and the word in each text. Empty when nothing reaches, null when nothing is settled | `scripts.reaching_words` |
 | `words_settled` | Tokens in the settled text after `normalise` and folding | Scorer |
 | `el_errors` | ElevenLabs's errors, the import's count | `review_import.version_errors` |
 | `el_errors_strict` | The scorer's own count with no romanisation forgiven: its wrong, missing, extra and near words added up | `transcript_accuracy.score` |
