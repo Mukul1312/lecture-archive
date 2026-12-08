@@ -180,5 +180,6 @@ Ordered so that each step is small and needs the least of anyone's time.
   [link list](link-audit-aws-2026-12-07.md) has 123 links, 52 of them opened.
 - [A whole-lecture view: MeetEval or our own page](lecture-view-2026-12-08.md): added
   8 December 2026. What one stop measures, errors that exist only between stops, MeetEval seen
-  working in Chrome, and the Lecture page proposed instead. Its
-  [link list](link-audit-lecture-view-2026-12-08.md) has 7 links, all opened.
+  working in Chrome, the Lecture page proposed instead, why forking MeetEval is not easier, and
+  what evidence each open decision needs. Its
+  [link list](link-audit-lecture-view-2026-12-08.md) has 11 links, 8 of them opened.

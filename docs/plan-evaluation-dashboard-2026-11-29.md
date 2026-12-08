@@ -912,6 +912,77 @@ Mukul agreed with this reading on 8 December and asked for it to be written down
 6. whether to still see MeetEval with our data, and how;
 7. the double count itself, open from 2h.
 
+**Later the same day.** Forking MeetEval was looked at and is not easier: its viewer is a
+JavaScript file as large as the whole app, on a data model we would replace, and its C++ serves
+only its own word matching, which a one-speaker lecture with stops already lined up does not
+need. We build in Python (Dash) with a little JavaScript. The research page's section 8 has the
+reasoning. Mukul asked that decisions 2 to 7 rest on evidence rather than preference; the
+research page's section 7 says what evidence each needs.
+
+### How to proceed
+
+Four steps, each in its own chat, in this order. Nothing is pushed until Mukul says so; before
+any push, check the commits for the names of other projects (the repository is public).
+
+**Step 1. Written down (this chat, done).** The research page and this section, committed.
+
+**Step 2. Gather the evidence (a fresh chat).** Paste:
+"Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j, 'Step 2', and
+`research/docs/evaluation/lecture-view-2026-12-08.md`. Then do Step 2."
+That chat uses the `evidence-backed-research` skill and answers these questions, measuring
+English, Sanskrit and Bengali apart, and reading cases rather than trusting a count alone:
+
+- **E1, for decisions 3 and 7: stops that overlap in time.** Over the ten lectures, count the
+  pairs of answered stops whose times overlap, and among them those whose settled texts conflict
+  or settle the same words twice. Read at least twenty cases in the packages and sort them:
+  the same words counted twice, two different readings of one moment, or no conflict. Give the
+  words charged twice to each system, which replaces 2h's range of 19 to 150. Say what rules for
+  "what was said" the cases allow; the rule is Mukul's.
+- **E2, for decision 4: words nobody was asked about.** Per lecture and language: the package
+  transcript's words that belong to no stop, their source, whether they have times, and where
+  they lie (runs and their lengths). Explain any difference from `lectures.jsonl`'s
+  `words_unasked` (the Arrival address has 149 against 151); do not assume one.
+- **E3, for decision 5: the context around a stop.** Whether every stop in every package carries
+  words before and after, counted by package version. How the review app draws a stop, read in
+  its own code.
+- **E4, for decision 2: how other viewers lay out an overview and the text.** MeetEval (already
+  seen), the Speech Data Explorer in `third_party/`, the alignment report of the standard scoring
+  tool (`sclite`), and one or two transcript editors with a timeline. Read at source or in their
+  documentation.
+- **E5, for decision 6: MeetEval's in-browser notebook.** Open it in Chrome, give it a made-up
+  file of three segments (never real data), and list every outside address it contacts.
+- **E6, for the build: the whole lecture's audio.** Where each package's listening copy is on
+  disk, its format and size. Locate and measure only; serving it is building.
+
+Rules for that chat: write nothing into `data/reference`; keep measuring scripts in the
+scratchpad and put each one's code or command in the write-up, so the numbers can be rerun; at
+most two helper agents at once; leave the app on port 8060 alone; commit only its own files, by
+name. It writes `research/docs/evaluation/lecture-view-evidence-<date>.md`, answer first, with
+its link list from `link_audit.py`, lists both in the evaluation index and the site's nav, and
+adds a pointer under this section.
+
+**Step 3. Mukul decides** decisions 1 to 7 from that evidence, in the research chat or the
+discussion chat. The answers are recorded here.
+
+**Step 4. Build (a fresh chat).** It reads the research page, the evidence page, this section
+and Mukul's answers, loads the `ui-ux-design` skill, runs the app on port 8061, writes tests
+first in `views.py`, keeps the existing 40 app tests passing, and records its work as a new
+section. Slices, smallest first:
+
+1. The stop panel shows the judged words in their context and names the stops that settle the
+   words around them; the neighbours list goes.
+2. `views.py`: the lecture as running text, with each stop's words, one system's marks,
+   never-asked words and overlaps, by the rules decided in Step 3.
+3. The page: the text under the strip, the switch for whose errors are marked, and a click that
+   opens the stop panel.
+4. The strip's drag selection, and the view held in the page address.
+5. The whole lecture's audio, with the highlight following it.
+6. Lines joining words where the order differs: tried, and kept only if they read better.
+
+**Separately, if Mukul decides to fix the double count:** that changes the figures, so it is
+its own chat, tests first. The Lecture page shows whatever the tables count, before or after
+that fix.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

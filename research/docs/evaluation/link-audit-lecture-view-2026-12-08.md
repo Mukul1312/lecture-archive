@@ -4,7 +4,7 @@ This lists **everything** the search and page-reading tools returned or were ask
 
 Built by `link_audit.py` from the saved tool calls of session `a6b16e90-4e0d-4a80-9ebd-5e65ecb5c33b`. Those records are on the machine that ran the research, so this page cannot be rebuilt without them.
 
-**7 distinct links; 7 were opened.** A link returned but not opened was not judged worthless. Nobody looked.
+**11 distinct links; 8 were opened.** A link returned but not opened was not judged worthless. Nobody looked.
 
 ## What the columns mean
 
@@ -16,9 +16,11 @@ Built by `link_audit.py` from the saved tool calls of session `a6b16e90-4e0d-4a8
 
 | Agent | Searches (distinct) | Links returned by searches | Distinct links | Opened | Asked for, not returned | Named in the report | In working notes only | Nowhere else |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Main session | 0 (0) | 0 | 2 | 2 | 0 | 2 | 0 | 0 |
+| Main session | 1 (1) | 5 | 7 | 3 | 0 | 7 | 0 | 0 |
 | Read MeetEval viz source facts | 0 (0) | 0 | 5 | 5 | 0 | 5 | 0 | 0 |
-| **All** | 0 (0) | 0 | 7 | 7 | 0 | 7 | 0 | 0 |
+| **All** | 1 (1) | 5 | 11 | 8 | 0 | 11 | 0 | 0 |
+
+1 link(s) were met by more than one agent, so the rows add up to more than the total. The total counts each link once.
 
 ## What is not listed
 
@@ -28,10 +30,19 @@ Built by `link_audit.py` from the saved tool calls of session `a6b16e90-4e0d-4a8
 
 ## Main session
 
+Searches sent, in order:
+
+1. MeetEval toolkit word error rate meeting transcription MIMO ORC complexity Cython implementation
+
 | Link | Title as returned | How it reached us | Opened | Recorded in |
 |---|---|---|---|---|
+| <https://arxiv.org/abs/2307.11394> | MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems | search hit | No, search excerpt only | Report |
+| <https://arxiv.org/html/2307.11394v3> | MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems | search hit; asked for | Yes, page fetched | Report |
+| <https://github.com/fgnt/meeteval> | MeetEval - A meeting transcription evaluation toolkit | search hit | No, search excerpt only | Report |
 | <https://github.com/fgnt/meeteval/blob/main/meeteval/viz/README.md> |  | asked for | Yes, page fetched | Report |
 | <https://raw.githubusercontent.com/fgnt/meeteval/main/setup.py> |  | asked for | Yes, page fetched | Report |
+| <https://scixplorer.org/abs/arXiv:2307.11394/abstract?fromADS=true&ads_compat=1> | MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems | search hit | No, search excerpt only | Report |
+| <https://www.researchgate.net/publication/376213788_MeetEval_A_Toolkit_for_Computation_of_Word_Error_Rates_for_Meeting_Transcription_Systems> | MeetEval: A Toolkit for Computation of Word Error Rates for Meeting Transcription Systems | search hit | No, search excerpt only | Report |
 
 ## Read MeetEval viz source facts
 
