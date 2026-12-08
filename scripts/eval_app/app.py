@@ -379,7 +379,7 @@ def build(tables, checked: int):
                 for language in views.FIGURE_LANGUAGES}
         head = html.Tr([html.Th("Lecture"), html.Th("Stops answered"), html.Th("Owner's trial"),
                         *[html.Th([swatch(language), views.name(language)])
-                          for language in views.FIGURE_LANGUAGES], html.Th("")])
+                          for language in views.FIGURE_LANGUAGES], html.Th("Open")])
         body = [html.Tr([
             html.Td([html.Div(row["short"], className="strong"),
                      html.Div(f"{row['title']}, {row['minutes']:.0f} min", className="muted")]),
@@ -393,9 +393,12 @@ def build(tables, checked: int):
                     else "", className="num"),
             *[lecture_cell(row["cells"][language], language, tops[language])
               for language in views.FIGURE_LANGUAGES],
-            html.Td([dcc.Link("Stops", href=f"/stops?lecture={row['lecture']}"),
-                     dcc.Link("Tape", href=f"/errors?lecture={row['lecture']}")],
-                    className="links"),
+            html.Td(html.Div([
+                dcc.Link("Stops", href=f"/stops?lecture={row['lecture']}",
+                         title="This lecture's stops, on the Stops page"),
+                dcc.Link("Tape", href=f"/errors?lecture={row['lecture']}",
+                         title="This lecture's errors along the tape, on the Errors page"),
+            ], className="links")),
         ]) for row in rows]
         return html.Div([
             html.Div([html.H1("Lectures"),
