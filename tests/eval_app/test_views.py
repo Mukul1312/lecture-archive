@@ -153,7 +153,7 @@ def estimate_for(folder: Path) -> dict:
 
 
 def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
-                 packages: dict | None = None) -> None:
+                 packages: dict | None = None, schema: str = "eval-tables/0.3") -> None:
     """`packages` is the manifest's record of the packages the tables were made from:
     `<lecture>/v<version>.json` to its SHA-256."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -161,7 +161,7 @@ def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in stops), encoding="utf-8")
     (folder / "lectures.jsonl").write_text(
         "".join(json.dumps(row) + "\n" for row in lectures), encoding="utf-8")
-    manifest = {"schema": "eval-tables/0.2", "export": "2026-12-01T000000Z", "trial": True,
+    manifest = {"schema": schema, "export": "2026-12-01T000000Z", "trial": True,
                 "rows": {"stops": len(stops), "lectures": len(lectures), "languages": 2},
                 "rules": {"minimum_words_for_a_rate": 100}, "counters_disagree": 0}
     if packages is not None:
@@ -231,6 +231,24 @@ class Loading(Folder):
         write_tables(self.folder)
         (self.folder / "lectures.jsonl").unlink()
         with self.assertRaisesRegex(views.Refused, "lacks lectures.jsonl"):
+            views.load(self.folder)
+
+    def test_reads_tables_0_3_and_names_them(self):
+        write_tables(self.folder)
+        self.assertEqual(views.tables_version(views.load(self.folder)), ("tables 0.3", None))
+
+    def test_tables_0_2_still_open_by_path_and_say_what_they_count_twice(self):
+        # The 0.2 tables of 7 December are kept, moved out of eval/, for the evidence page's
+        # figures (plan 2l). Both folders carry the same export name, so the bar says which.
+        write_tables(self.folder, schema="eval-tables/0.2")
+        label, older = views.tables_version(views.load(self.folder))
+        self.assertEqual(label, "tables 0.2")
+        self.assertIn("counted twice", older)
+
+    def test_refuses_tables_of_a_format_it_does_not_read(self):
+        write_tables(self.folder, schema="eval-tables/0.1")
+        with self.assertRaisesRegex(views.Refused, "'eval-tables/0.1', and these pages read "
+                                                   "eval-tables/0.3"):
             views.load(self.folder)
 
     def test_no_estimate_is_said_on_the_overview_with_counts_and_no_rate(self):

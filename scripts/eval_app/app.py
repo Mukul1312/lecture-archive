@@ -3,6 +3,8 @@
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app                 # the newest tables
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval/<export>
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8060
+    .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval-tables-0.2/2026-12-07T161906Z
+                                                                          # tables 0.2, kept (plan 2l)
 
 Runs in `.venv-eval`, which holds Dash. It reads one tables folder, the `estimate.json` beside it
 and the stops' clips, and writes nothing. It listens on 127.0.0.1; every script and stylesheet
@@ -164,6 +166,7 @@ def build(tables, checked: int):
                 **options}
 
     note = views.trial_note(tables)
+    version, older = views.tables_version(tables)
     app.layout = html.Div([
         dcc.Location(id="url"),
         html.Header([
@@ -172,7 +175,9 @@ def build(tables, checked: int):
                      className="brand-block"),
             html.Nav(id="nav", className="tabs"),
             html.Div([chip("TRIAL", "trial") if tables.manifest["trial"] else None,
-                      chip(f"export {tables.manifest['export']}", "dark")], className="context"),
+                      chip(f"export {tables.manifest['export']}", "dark"),
+                      chip(version, "trial" if older else "dark", explain=older)],
+                     className="context"),
         ], className="topbar"),
         html.Div(note, className="trialbar") if note else None,
         html.Main(id="page", className="page"),

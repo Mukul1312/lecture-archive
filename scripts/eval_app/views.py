@@ -39,7 +39,15 @@ REPO = Path(__file__).resolve().parents[2]
 EVAL = REPO / "data/reference/review/eval"
 CLIPS = REPO / "data/reference/review/clips"
 PACKAGES = REPO / "data/reference/review/packages"
-TABLES_FORMAT = "eval-tables/0.2"
+TABLES_FORMAT = "eval-tables/0.3"
+# Older tables these pages still open when given their folder, and what a reader must know of
+# each. The 0.2 tables of 7 December are kept for the figures the evidence page measured on them.
+OLDER_TABLES = {
+    "eval-tables/0.2": "Tables 0.2, kept for the figures measured on them. Here a typed fix's "
+                       "words beyond its stop are counted twice where a neighbour settles them "
+                       "too, and charged to a text that wrote them just outside the stop. "
+                       "Tables 0.3 count each word once.",
+}
 ESTIMATE_FORMAT = "eval-estimate/0.1"
 TABLES = ("stops.jsonl", "lectures.jsonl", "manifest.json")
 ESTIMATE = "estimate.json"
@@ -320,9 +328,10 @@ def load(folder: Path) -> Tables:
         raise Refused(f"{folder} lacks {', '.join(missing)}: make the tables with "
                       ".venv/Scripts/python.exe -m scripts.eval_tables")
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("schema") != TABLES_FORMAT:
+    if manifest.get("schema") != TABLES_FORMAT and manifest.get("schema") not in OLDER_TABLES:
         raise Refused(f"{folder / 'manifest.json'} is {manifest.get('schema')!r}, and these pages "
-                      f"read {TABLES_FORMAT}")
+                      f"read {TABLES_FORMAT} (or, given their folder, "
+                      f"{', '.join(OLDER_TABLES)})")
     stops = read_jsonl(folder / "stops.jsonl")
     lectures = read_jsonl(folder / "lectures.jsonl")
     rows = manifest["rows"]
@@ -508,6 +517,12 @@ def clock(seconds: float | None, tenths: bool = False) -> str:
 
 def name(language: str) -> str:
     return NAMES.get(language, language)
+
+
+def tables_version(tables: Tables) -> tuple[str, str | None]:
+    """The tables' format for the top bar, and what to know of it when it is an older one."""
+    schema = tables.manifest["schema"]
+    return f"tables {schema.rsplit('/', 1)[1]}", OLDER_TABLES.get(schema)
 
 
 def trial_note(tables: Tables) -> str | None:
