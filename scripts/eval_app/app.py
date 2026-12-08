@@ -12,6 +12,11 @@ which is tested; the layout here is checked by hand.
 Before it serves anything it works out every settled stop's strict split from the texts the
 tables store and refuses to start if one differs from the tables' own, because every mark, pair
 and run on the pages comes from that alignment.
+
+The look is a monitoring console's: a dark bar with the pages and the export, filters in one row
+above what they scope, figures in tiles, one chart per question, and a stop opening in a panel
+on the right so the list it came from stays in view. Colours are the dataviz skill's checked
+palette, one per language, always beside the language's name.
 """
 
 import argparse
@@ -19,14 +24,28 @@ import importlib.util
 import sys
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import parse_qs
 
 NEEDED = ("dash", "flask", "plotly")
 PORT = 8060
 HERE = Path(__file__).resolve().parent
 
+# The dataviz skill's categorical slots 1 to 3 (checked: all pairs pass for colour blindness),
+# one per language with a figure; every other language is grey.
+COLOURS = {"english": "#257de0", "sanskrit": "#f47230", "bengali": "#00b894"}
+OTHER = "#9c9c9c"
+INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+PARTS = {"in_the_figure": None, "no_stop_asks_about": "#c2c2c2",
+         "in_stops_with_nothing_settled": "#e1e1e1", "timing_in_doubt": "#fbb315",
+         "no_elevenlabs_version": "#7a7a7a", "left_out_as_the_owners_trial": "#4d4d4d"}
 MARKS = (("correct", "written as said"), ("wrong", "written wrong"),
          ("extra", "written, nothing said"), ("missing", "said, not written"),
-         ("uncounted", "not counted (a filler or a mark)"))
+         ("uncounted", "not counted"))
+PAGES = (("/", "Overview"), ("/lectures", "Lectures"), ("/stops", "Stops"), ("/errors", "Errors"))
+
+
+def colour(language: str) -> str:
+    return COLOURS.get(language, OTHER)
 
 
 def build(tables, checked: int):
@@ -63,56 +82,108 @@ def build(tables, checked: int):
     pairs = lru_cache(None)(lambda language: views.confused_pairs(tables, language))
     found_runs = lru_cache(None)(lambda language: views.runs(tables, language))
     tape = lru_cache(None)(lambda lecture: views.tape(tables, lecture))
+    matrix = lru_cache(None)(lambda: views.lecture_matrix(tables))
 
+    order = list(views.NAMES)
     languages = sorted({row["counted_as"] for row in tables.stops},
-                       key=lambda language: list(views.NAMES).index(language)
-                       if language in views.NAMES else 99)
+                       key=lambda language: order.index(language) if language in order else 99)
     language_options = [{"label": views.name(language), "value": language}
                         for language in languages]
-    lecture_options = [{"label": title, "value": lecture}
-                       for lecture, title in sorted(tables.titles.items(), key=lambda kv: kv[1])]
+    lecture_options = [{"label": tables.short[lecture], "value": lecture}
+                       for lecture in sorted(tables.titles, key=lambda l: tables.short[l])]
+    answers = sorted({row["answer"] for row in tables.stops if row["answer"]})
+    answer_options = ([{"label": answer.replace("-", " "), "value": answer} for answer in answers]
+                      + [{"label": "unanswered", "value": "none"}])
+    counts_in_options = [{"label": label, "value": value or "nothing"}
+                         for value, label in views.COUNTS_IN.items()]
 
-    def table(rows, identifier, columns=None, page_size=15, **options):
-        """A table. Given its columns it exists even when empty, so a callback reading it fires."""
-        if not rows and columns is None:
-            return html.P("Nothing to list.", className="muted")
-        fields = columns or [field for field in rows[0] if field != "id"]
-        if not rows:
-            return html.Div([html.P("Nothing to list.", className="muted"),
-                             dash_table.DataTable(id=identifier, data=[], columns=[
-                                 {"name": f.replace("_", " "), "id": f} for f in fields])])
+    # ---- pieces every page uses ----------------------------------------------------------------
+    def table(rows, identifier, columns, page_size=15, wrap=False, **options):
+        """A compact table; it exists even when empty, so a callback reading it still fires.
+        `wrap` lets long text run onto more lines instead of being cut."""
+        lines = ({"whiteSpace": "normal", "height": "auto", "maxWidth": "none"} if wrap else
+                 {"whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis",
+                  "maxWidth": "320px"})
         return dash_table.DataTable(
             id=identifier, data=rows, page_size=page_size,
-            columns=[{"name": field.replace("_", " "), "id": field} for field in fields],
+            columns=[{"name": label, "id": field} for field, label in columns],
+            style_as_list_view=True, cell_selectable=True,
             style_table={"overflowX": "auto"},
-            style_cell={"textAlign": "left", "padding": "6px 8px", "fontSize": "13px",
-                        "fontFamily": "system-ui, sans-serif", "whiteSpace": "normal",
-                        "height": "auto", "maxWidth": "420px"},
-            style_header={"fontWeight": "600", "backgroundColor": "#eef2f7"}, **options)
+            style_cell={"textAlign": "left", "padding": "6px 10px", "fontSize": "13px",
+                        "fontFamily": "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                        "color": INK, "border": "none", "borderBottom": f"1px solid {GRID}",
+                        **lines},
+            style_header={"fontWeight": "600", "color": MUTED, "backgroundColor": "#ffffff",
+                          "borderBottom": f"1px solid {AXIS}"},
+            style_filter={"backgroundColor": "#fafafa"},
+            css=[{"selector": ".dash-spreadsheet tr:hover td",
+                  "rule": "background-color: #f3f7fd !important; cursor: pointer;"}],
+            **options)
 
-    # ---- the frame every page shares -----------------------------------------------------------
+    def panel(title, *children, note=None, tools=None, wide=False):
+        head = [html.H2(title)]
+        if tools is not None:
+            head.append(html.Div(tools, className="panel-tools"))
+        return html.Section([html.Div(head, className="panel-head"),
+                             html.P(note, className="note") if note else None, *children],
+                            className="panel wide" if wide else "panel")
+
+    def chip(text, kind=""):
+        return html.Span(text, className=f"chip {kind}".strip()) if text else None
+
+    def swatch(language):
+        return html.Span(className="swatch", style={"background": colour(language)})
+
+    def graph_layout(height, **layout):
+        base = dict(height=height, margin={"l": 90, "r": 24, "t": 8, "b": 40},
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                    font={"family": "system-ui, -apple-system, 'Segoe UI', sans-serif",
+                          "size": 12, "color": MUTED},
+                    hoverlabel={"bgcolor": "#ffffff", "bordercolor": AXIS,
+                                "font": {"color": INK, "size": 12}},
+                    showlegend=False)
+        base.update(layout)
+        return base
+
+    def axis(**options):
+        return {"gridcolor": GRID, "linecolor": AXIS, "zeroline": False, "ticks": "",
+                **options}
+
     note = views.trial_note(tables)
     app.layout = html.Div([
         dcc.Location(id="url"),
         html.Header([
             html.Div([html.Span("Evaluation", className="brand"),
-                      html.Span(f"ElevenLabs against what was said · tables "
-                                f"{tables.manifest['export']}", className="subtitle")]),
-            html.Nav([dcc.Link("Overview", href="/"), dcc.Link("Lectures", href="/lectures"),
-                      dcc.Link("Stops", href="/stops"), dcc.Link("Errors", href="/errors")]),
-        ]),
-        html.Div(note, className="trial") if note else None,
-        html.Main(id="page"),
+                      html.Span("ElevenLabs against what was said", className="scope")],
+                     className="brand-block"),
+            html.Nav(id="nav", className="tabs"),
+            html.Div([chip("TRIAL", "trial") if tables.manifest["trial"] else None,
+                      chip(f"export {tables.manifest['export']}", "dark")], className="context"),
+        ], className="topbar"),
+        html.Div(note, className="trialbar") if note else None,
+        html.Main(id="page", className="page"),
+        html.Aside([
+            html.Div([html.Div(id="drawer-title", className="drawer-title"),
+                      html.Button("Close", id="drawer-close", n_clicks=0, className="close")],
+                     className="drawer-head"),
+            html.Div(id="drawer-body", className="drawer-body"),
+        ], id="drawer", className="drawer"),
     ])
 
-    @app.callback(Output("page", "children"), Input("url", "pathname"))
-    def route(path):
+    @app.callback(Output("page", "children"), Output("nav", "children"),
+                  Input("url", "pathname"), Input("url", "search"))
+    def route(path, search):
+        path = path or "/"
+        query = {name: values[0] for name, values in parse_qs((search or "").lstrip("?")).items()}
         pages = {"/": overview_page, "/lectures": lectures_page, "/stops": stops_page,
                  "/errors": errors_page}
-        return pages.get(path or "/", lambda: html.P(f"No page at {path}."))()
+        nav = [dcc.Link(label, href=href, className="tab active" if href == path else "tab")
+               for href, label in PAGES]
+        page = pages.get(path)
+        return (page(query) if page else html.P(f"No page at {path}.", className="note")), nav
 
     # ---- Overview -------------------------------------------------------------------------------
-    def overview_page():
+    def overview_page(_query):
         page = overview()
         checks = page["checks"] + [
             f"The marks, pairs and runs on these pages come from the cheapest alignment of the "
@@ -121,311 +192,552 @@ def build(tables, checked: int):
             "version."]
         if page["no_figure"]:
             return html.Div([
-                html.H1("Overview"),
-                html.Div(page["no_figure"], className="refusal"),
-                html.H2("The counts that exist"),
-                html.P("Lecturer's stops only. Counts, not rates.", className="muted"),
-                table(page["counts"], "counts"),
-                html.H2("Checks"), html.Ul([html.Li(line) for line in checks]),
+                html.Div([html.H1("No figure yet"), html.P(page["no_figure"], className="lede")],
+                         className="page-head"),
+                panel("The counts that exist", table(
+                    page["counts"], "counts",
+                    [("language", "Language"), ("errors", "Errors"), ("words", "Words"),
+                     ("lectures", "Lectures")]),
+                      note="The lecturer's stops only. Counts, not rates."),
+                panel("Checks", html.Ul([html.Li(line) for line in checks])),
             ])
-        cards = [figure_card(figure) for figure in page["figures"]]
+        figures = [f for f in page["figures"] if f["rate"]]
+        finding = ("ElevenLabs's word error rate is " + ", ".join(
+            f"{float(f['rate'][:-1]):.1f}% in {f['language']}" for f in figures[:-1])
+            + (f" and {float(figures[-1]['rate'][:-1]):.1f}% in {figures[-1]['language']}"
+               if len(figures) > 1 else
+               f"{float(figures[-1]['rate'][:-1]):.1f}% in {figures[-1]['language']}")
+            if figures else "No language has enough words for a rate")
+        estimate = {entry["language"]: entry for entry in tables.estimate["languages"]}
         return html.Div([
-            html.H1("Overview"),
-            html.P(page["claim"], className="claim"),
-            html.P("Each language has its own figure. Nothing on these pages adds English, "
-                   "Sanskrit and Bengali together.", className="muted"),
-            html.Div(cards, className="cards"),
-            html.H2("Languages with counts and no rate"),
-            table(page["others"], "others"),
-            html.H2("How to read the figure"),
-            html.Ul([html.Li(line) for line in page["reading"]]),
-            html.P(page["interval_check"]) if page["interval_check"] else None,
-            html.H2("The rules it was made under"),
-            html.Ul([html.Li(line) for line in page["rules"]]),
-            html.H2("Checks"),
-            html.Ul([html.Li(line) for line in checks]),
+            html.Div([html.H1(finding),
+                      html.P(f"Against what the lecturer said, counted over the words a person "
+                             f"heard. {page['claim']} Each language has its own figure; none is "
+                             "combined.", className="lede")], className="page-head"),
+            html.Div([figure_tile(figure) for figure in page["figures"]], className="tiles"),
+            html.Div([
+                panel("Each figure with its interval, and every lecture's own rate",
+                      dcc.Graph(figure=forest_figure(), config={"displayModeBar": False}),
+                      html.Div([
+                          html.Span([html.Span(className="key dot grey"), "a lecture's own rate "
+                                     "(100 words or more)"]),
+                          html.Span([html.Span(className="key bar"), "95% interval"]),
+                          html.Span([html.Span(className="key dot"), "the figure"]),
+                      ], className="legend"),
+                      note="One axis for all three. Hover a dot for its lecture."),
+                panel("Where each language's words went",
+                      *[coverage_row(language, estimate[language])
+                        for language in views.FIGURE_LANGUAGES if language in estimate],
+                      coverage_legend(),
+                      note="Of every word of each language in these lectures, the share the "
+                           "figure counts. The rest is outside the claim."),
+            ], className="grid-2"),
+            html.Div([
+                panel("Languages with counts and no rate", table(
+                    page["others"], "others",
+                    [("language", "Language"), ("errors", "Errors"), ("words", "Words"),
+                     ("lectures", "Lectures"), ("why_no_rate", "Why no rate")], wrap=True),
+                      wide=True),
+            ], className="grid-1"),
+            html.Div([
+                details("What each figure leaves out, in the estimator's words", [
+                    html.Div([html.H3([swatch(language_key(f)), f["language"]]),
+                              html.Ul([html.Li(line) for line in f["leaves_out"]])])
+                    for f in page["figures"]]),
+                details("How to read the figure, and the rules it was made under", [
+                    html.H3("Reading"), html.Ul([html.Li(line) for line in page["reading"]]),
+                    html.P(page["interval_check"]) if page["interval_check"] else None,
+                    html.H3("Rules"), html.Ul([html.Li(line) for line in page["rules"]]),
+                ]),
+                details("Checks", [html.Ul([html.Li(line) for line in checks])]),
+            ], className="stack"),
         ])
 
-    def figure_card(figure):
-        if figure["rate"] is None:
-            headline = [html.Div("No rate", className="rate none"),
-                        html.Div(figure["rate_reason"], className="reason")]
-        else:
-            headline = [html.Div(figure["rate"], className="rate"),
-                        html.Div(f"{figure['level']} interval {figure['interval']}"
-                                 if figure["interval"] else
-                                 f"No interval: {figure['interval_reason']}",
-                                 className="interval")]
+    def language_key(figure):
+        return next(k for k, v in views.NAMES.items() if v == figure["language"])
+
+    def details(title, children):
+        return html.Details([html.Summary(title), html.Div(children, className="details-body")],
+                            className="panel details")
+
+    def figure_tile(figure):
+        language = language_key(figure)
         whole, both = figure["whole_lectures_only"], figure["both_are_right"]
+        share = float(figure["share_in_figure"][:-1]) if figure["share_in_figure"] else 0
+        owner = figure["owner_trial_words"] / figure["words"] if figure["words"] else 0
+        value = ([html.Div(figure["rate"], className="tile-value"),
+                  html.Div(f"{figure['level']} interval {figure['interval']}"
+                           if figure["interval"] else f"no interval: "
+                           f"{figure['interval_reason']}", className="tile-sub")]
+                 if figure["rate"] else
+                 [html.Div("No rate", className="tile-value none"),
+                  html.Div(figure["rate_reason"], className="tile-sub")])
         return html.Section([
-            html.H2(figure["language"]),
-            *headline,
-            html.P(f"{figure['errors']:,} errors in {figure['words']:,} words heard, from "
-                   f"{figure['lectures']} lectures. ElevenLabs's word error rate against what was "
-                   "said."),
+            html.Div([swatch(language), figure["language"]], className="tile-label"),
+            *value,
+            html.Div(f"{figure['errors']:,} errors in {figure['words']:,} words, "
+                     f"{figure['lectures']} lectures", className="tile-count"),
+            html.Div([html.Div(className="meter-fill",
+                               style={"width": f"{share}%", "background": colour(language)})],
+                     className="meter", title=f"{figure['share_in_figure']} of the lectures' "
+                                              f"words are in the figure"),
+            html.Div(f"{figure['share_in_figure']} of {figure['words_in_the_lectures']:,} words "
+                     "in these lectures", className="tile-small"),
             html.Dl([
-                html.Dt("Share of the lectures' words in the figure"),
-                html.Dd(f"{figure['share_in_figure']} of {figure['words_in_the_lectures']:,}"),
-                html.Dt("Words resting on the owner's trial answers"),
-                html.Dd(f"{figure['owner_trial_words']:,} of {figure['words']:,}"),
                 html.Dt("Whole lectures only"),
-                html.Dd(f"{whole['rate']}, interval {whole['interval']} ({whole['lectures']} "
-                        "lectures)" if whole["rate"] and whole["interval"] else
-                        (whole["rate"] or whole["rate_reason"])),
-                html.Dt("If \"both are right\" answers are not errors"),
-                html.Dd(f"{both['rate']}, interval {both['interval']}: {both['taken_off']:,} "
-                        f"errors at {both['stops']:,} stops taken off, {both['errors']:,} left. "
-                        "A labelled second figure; which is the rate is not decided."
-                        if both["rate"] and both["interval"] else
-                        (both["rate"] or both["rate_reason"])),
+                html.Dd(f"{whole['rate']} ({whole['lectures']})" if whole["rate"]
+                        else "no rate"),
+                html.Dt("\"Both are right\" not errors"),
+                html.Dd(f"{both['rate']}, {both['taken_off']:,} off" if both["rate"]
+                        else "no rate", title="A labelled second figure: which is the rate is "
+                                              "not decided."),
+                html.Dt("On the owner's trial"),
+                html.Dd(f"{figure['owner_trial_words']:,} words ({100 * owner:.0f}%)"),
                 html.Dt("Pass mark"),
-                html.Dd(figure["pass_mark"] if figure["pass_mark"] is not None
-                        else figure["pass_mark_reason"]),
-            ]),
-            html.H3("Outside the figure"),
-            html.Ul([html.Li(line) for line in figure["outside"]]),
-            html.H3("What the claim leaves out"),
-            html.Ul([html.Li(line) for line in figure["leaves_out"]]),
-        ], className="card")
+                html.Dd("none set" if figure["pass_mark"] is None else figure["pass_mark"],
+                        title=figure["pass_mark_reason"]),
+            ], className="tile-facts"),
+        ], className="tile")
+
+    def forest_figure():
+        rows = views.forest(tables)
+        figure = go.Figure()
+        names = [row["name"] for row in rows]
+        for row in rows:
+            figure.add_trace(go.Scatter(
+                x=[100 * lecture["rate"] for lecture in row["lectures"]],
+                y=[row["name"]] * len(row["lectures"]), mode="markers",
+                marker={"size": 8, "color": OTHER, "line": {"color": "#ffffff", "width": 2}},
+                hovertext=[f"{lecture['name']}: {100 * lecture['rate']:.2f}% "
+                           f"({lecture['errors']} errors in {lecture['words']:,} words)"
+                           for lecture in row["lectures"]], hoverinfo="text"))
+            if row["low"] is not None:
+                figure.add_trace(go.Scatter(
+                    x=[100 * row["low"], 100 * row["high"]], y=[row["name"]] * 2, mode="lines",
+                    line={"color": colour(row["language"]), "width": 8},
+                    opacity=0.35, hoverinfo="text",
+                    hovertext=f"95% interval {100 * row['low']:.2f}% to "
+                              f"{100 * row['high']:.2f}%"))
+            figure.add_trace(go.Scatter(
+                x=[100 * row["rate"]], y=[row["name"]], mode="markers+text",
+                marker={"size": 14, "color": colour(row["language"]),
+                        "line": {"color": "#ffffff", "width": 2}},
+                text=[f"{100 * row['rate']:.2f}%"], textposition="top center",
+                textfont={"color": INK, "size": 13}, hoverinfo="text", cliponaxis=False,
+                hovertext=f"{row['name']}: {100 * row['rate']:.2f}%"))
+        top = max([100 * (row["high"] or row["rate"]) for row in rows]
+                  + [100 * lecture["rate"] for row in rows for lecture in row["lectures"]] + [10])
+        figure.update_layout(graph_layout(
+            90 + 70 * len(rows), margin={"l": 90, "r": 24, "t": 30, "b": 40},
+            xaxis=axis(range=[0, top * 1.08], ticksuffix="%", title="word error rate"),
+            yaxis=axis(categoryorder="array", categoryarray=list(reversed(names)),
+                       showgrid=False, tickfont={"color": INK, "size": 13})))
+        return figure
+
+    def coverage_row(language, entry):
+        parts = views.coverage(entry["words"], language)
+        outside = entry["outside_the_figure"]["not_the_lecturer"]
+        blocks = []
+        for part in parts:
+            fill = PARTS[part["part"]] or colour(language)
+            light = part["part"] in ("no_stop_asks_about", "in_stops_with_nothing_settled",
+                                     "timing_in_doubt")
+            blocks.append(html.Div(
+                f"{100 * part['share']:.0f}%" if part["share"] >= 0.09 else "",
+                className="segment", title=f"{part['label']}: {part['words']:,} words "
+                                           f"({100 * part['share']:.1f}%)",
+                style={"flexGrow": part["words"], "background": fill,
+                       "color": INK if light else "#ffffff"}))
+        return html.Div([
+            html.Div([swatch(language), views.name(language),
+                      html.Span(f"{entry['words']['in_the_lectures']:,} words", className="muted")],
+                     className="coverage-label"),
+            html.Div(blocks, className="segments"),
+            html.Div(f"Also outside: {outside['stops']:,} stop"
+                     + ("s" if outside["stops"] != 1 else "")
+                     + " answered \"not the lecturer\" "
+                     f"({outside['elevenlabs_words']:,} ElevenLabs words).", className="tile-small")
+            if outside["stops"] else None,
+        ], className="coverage")
+
+    def coverage_legend():
+        languages = [COLOURS[language] for language in views.FIGURE_LANGUAGES]
+        thirds = ", ".join(f"{hue} {100 * i / 3:.0f}% {100 * (i + 1) / 3:.0f}%"
+                           for i, hue in enumerate(languages))
+        return html.Div([html.Span([html.Span(className="key block", style={
+                             "background": PARTS[part] or f"linear-gradient(90deg, {thirds})"}),
+                             label + (", in its language's colour" if PARTS[part] is None else "")])
+                         for part, label in views.COVERAGE],
+                        className="legend")
 
     # ---- Lectures -------------------------------------------------------------------------------
-    def lectures_page():
+    def lectures_page(_query):
+        rows = matrix()
+        tops = {language: max([cell["rate"] for row in rows
+                               for cell in [row["cells"][language]]
+                               if cell and cell["rate"] is not None] + [0.01])
+                for language in views.FIGURE_LANGUAGES}
+        head = html.Tr([html.Th("Lecture"), html.Th("Stops answered"), html.Th("Owner's trial"),
+                        *[html.Th([swatch(language), views.name(language)])
+                          for language in views.FIGURE_LANGUAGES], html.Th("")])
+        body = [html.Tr([
+            html.Td([html.Div(row["short"], className="strong"),
+                     html.Div(f"{row['title']}, {row['minutes']:.0f} min", className="muted")]),
+            html.Td([html.Div([html.Div(className="meter-fill",
+                                        style={"width": f"{100 * row['progress']:.1f}%"})],
+                              className="meter"),
+                     html.Div([f"{row['done']:,} of {row['total']:,}",
+                               chip(row["answered"], "part" if row["answered"] == "part" else "")],
+                              className="muted")]),
+            html.Td(f"{100 * row['owner_share']:.0f}%" if row["owner_share"] is not None
+                    else "", className="num"),
+            *[lecture_cell(row["cells"][language], language, tops[language])
+              for language in views.FIGURE_LANGUAGES],
+            html.Td([dcc.Link("Stops", href=f"/stops?lecture={row['lecture']}"),
+                     dcc.Link("Tape", href=f"/errors?lecture={row['lecture']}")],
+                    className="links"),
+        ]) for row in rows]
         return html.Div([
-            html.H1("Lectures"),
-            html.P("One row per lecture and language. A lecture's rate is its errors over the "
-                   "lecturer's words heard there, with no interval. \"Rate without it\" is the "
-                   "language's figure with this lecture left out, so it shows which lectures move "
-                   "the figure. \"Answered\" is whole or part.", className="muted"),
-            dcc.Dropdown(id="lectures-language", options=language_options, value=None,
-                         placeholder="Every language", className="picker"),
-            html.Div(id="lectures-table"),
+            html.Div([html.H1("Lectures"),
+                      html.P("Each lecture's progress and its own rate per language, the "
+                             "lecturer's words only. \"Moves the figure\" is how many points the "
+                             "language's figure changes with the lecture in it. A lecture's own "
+                             "rate has no interval.", className="lede")], className="page-head"),
+            html.Section(html.Div(html.Table([html.Thead(head), html.Tbody(body)],
+                                             className="matrix"), className="scroll"),
+                         className="panel"),
+            details("Every lecture and language row, as the tables hold it", [
+                dcc.Dropdown(id="lectures-language", options=language_options,
+                             placeholder="Every language", className="picker"),
+                html.Div(id="lectures-table")]),
         ])
+
+    def lecture_cell(cell, language, top):
+        if cell is None:
+            return html.Td("", className="cell")
+        pull = cell["pull"]
+        moves = ("" if pull is None else
+                 f"raises the figure {pull:.2f} pt" if pull > 0.005 else
+                 f"lowers the figure {-pull:.2f} pt" if pull < -0.005 else "moves it under 0.01 pt")
+        bar = (html.Div([html.Div(className="meter-fill",
+                                  style={"width": f"{100 * cell['rate'] / top:.1f}%",
+                                         "background": colour(language)})],
+                        className="meter thin") if cell["rate"] is not None else None)
+        return html.Td([
+            html.Div(cell["rate_text"], className="strong" if cell["rate"] is not None
+                     else "muted"),
+            bar,
+            html.Div(f"{cell['errors']:,} in {cell['words']:,} words", className="muted"),
+            html.Div(moves, className="muted") if moves else None,
+        ], className="cell")
 
     @app.callback(Output("lectures-table", "children"), Input("lectures-language", "value"))
     def lectures_table(language):
         rows = views.lecture_table(tables, language)
         if not rows:
-            return html.P("No answers yet.", className="muted")
-        return table(rows, "lectures", page_size=60, sort_action="native",
-                     filter_action="native")
+            return html.P("No answers yet.", className="note")
+        return table(rows, "lectures", [(field, field.replace("_", " ")) for field in rows[0]],
+                     page_size=60, sort_action="native")
 
     # ---- Stops ----------------------------------------------------------------------------------
-    def stops_page():
+    stop_columns = [("lecture", "Lecture"), ("stop", "Stop"), ("tape", "Tape"),
+                    ("language", "Language"), ("answer", "Answer"), ("answer_from", "From"),
+                    ("counts_in", "Counts in"), ("errors", "Errors"), ("words", "Words"),
+                    ("said", "Said"), ("elevenlabs", "ElevenLabs wrote")]
+
+    def stops_page(query):
         return html.Div([
-            html.H1("Stops"),
-            html.P("Every stop. Pick from the lists, or type in the row under a column's name to "
-                   "filter it (a number, or text such as caitanya); click a column's name to "
-                   "sort. Click a row to open the stop. \"errors\" is the import's count, the one "
-                   "the figure uses; the strict columns forgive nothing.", className="muted"),
+            html.Div([html.H1("Stops"),
+                      html.P("Every place a reviewer was asked to listen. Click a row to open "
+                             "it on the right. \"Errors\" is the import's count, the one the "
+                             "figure uses.", className="lede")], className="page-head"),
             html.Div([
                 dcc.Dropdown(id="stops-language", options=language_options,
                              placeholder="Every language", className="picker"),
                 dcc.Dropdown(id="stops-lecture", options=lecture_options,
-                             placeholder="Every lecture", className="picker wide"),
-                dcc.Dropdown(id="stops-counts-in", placeholder="Wherever it counts",
-                             className="picker",
-                             options=[{"label": label, "value": value or "nothing"}
-                                      for value, label in views.COUNTS_IN.items()]),
-            ], className="pickers"),
-            html.Div(id="stops-count", className="muted"),
-            # Filled by stops_table. Rows carry their stop's key as `id`, so a click names it.
-            table([{field: "" for field in stop_columns}], "stops-table", columns=stop_columns,
-                  page_size=20, filter_action="native", sort_action="native"),
-            html.Div(id="stop-detail"),
+                             value=query.get("lecture"), placeholder="Every lecture",
+                             className="picker"),
+                dcc.Dropdown(id="stops-counts-in", options=counts_in_options,
+                             placeholder="Counts anywhere", className="picker"),
+                dcc.Dropdown(id="stops-answer", options=answer_options,
+                             placeholder="Any answer", className="picker"),
+                dcc.Checklist(id="stops-errors", options=[{"label": " With errors only",
+                                                           "value": "yes"}],
+                              value=[], className="check"),
+                html.Span(id="stops-count", className="count"),
+            ], className="filters"),
+            html.Section(table([], "stops-table", stop_columns, page_size=25,
+                               filter_action="native", sort_action="native",
+                               style_data_conditional=[
+                                   {"if": {"filter_query": "{errors} > 0", "column_id": "errors"},
+                                    "backgroundColor": "#fff1d6", "fontWeight": "600"},
+                                   {"if": {"filter_query": "{answer_from} = \"owner's trial\"",
+                                           "column_id": "answer_from"},
+                                    "color": "#9a3412"}],
+                               filter_options={"placeholder_text": "filter",
+                                               "case": "insensitive"}),
+                         className="panel flush"),
         ])
-
-    stop_columns = ["lecture", "stop", "tape", "language", "kind", "state", "answer", "by_role",
-                    "answer_from", "counts_in", "errors", "words", "strict_wrong",
-                    "strict_missing", "strict_extra", "difference", "timing_in_doubt",
-                    "confidence_min", "said", "elevenlabs"]
 
     @app.callback(Output("stops-table", "data"), Output("stops-count", "children"),
                   Input("stops-language", "value"), Input("stops-lecture", "value"),
-                  Input("stops-counts-in", "value"))
-    def stops_table(language, lecture, counts_in):
-        rows = views.stop_rows(tables, language, lecture, counts_in)
-        return rows, f"{len(rows):,} stops."
+                  Input("stops-counts-in", "value"), Input("stops-answer", "value"),
+                  Input("stops-errors", "value"))
+    def stops_table(language, lecture, counts_in, answer, with_errors):
+        rows = views.stop_rows(tables, language, lecture, counts_in, answer, bool(with_errors))
+        return rows, f"{len(rows):,} stops"
 
-    @app.callback(Output("stop-detail", "children"), Input("stops-table", "active_cell"),
-                  prevent_initial_call=True)
-    def stop_opened(cell):
-        if not cell or not cell.get("row_id"):
-            return no_update
-        return stop_panel(cell["row_id"])
-
-    def spans(line):
-        if line.get("counted") == "absent":
-            return html.Span(line["empty"], className="muted")
+    # ---- the stop panel ---------------------------------------------------------------------------
+    def words(spans):
         return [html.Span(span["text"], className=f"w w-{span['mark']}", title=span["detail"])
-                for span in line["spans"]]
+                for span in spans]
 
     def stop_panel(stop_key, window=None):
         try:
             detail = views.stop_detail(tables, stop_key)
         except views.Refused as refusal:
-            return html.Div(str(refusal), className="refusal")
+            return (refusal.args[0], html.Div(str(refusal), className="refusal"))
         lines = []
         for line in detail["lines"]:
-            lines.append(html.Div([html.Div(line["source"], className="source"),
-                                   html.Div(spans(line), className="words")], className="line"))
-            if line.get("counted") == "folded":
-                lines.append(html.Div("Shown as counted, folded: its written words do not map "
-                                      "one to one onto the words counted (a bracketed "
-                                      "reference or a joined contraction).", className="muted"))
-        return html.Div([
-            html.H2(f"Stop {detail['stop']}"),
-            html.Div(detail["note"], className="note") if detail["note"] else None,
-            html.Div(lines, className="texts"),
-            legend(),
+            lines.append(html.Div([
+                html.Div(line["source"], className="line-label"),
+                html.Div(html.Span(line["empty"], className="muted")
+                         if line.get("counted") == "absent" else words(line["spans"]),
+                         className="words"),
+                html.Div("Shown as counted, folded: its written words do not map one to one "
+                         "onto the words counted.", className="muted")
+                if line.get("counted") == "folded" else None,
+            ], className="line"))
+        title = html.Div([html.Div(detail["where"], className="drawer-name"),
+                          html.Div(f"{detail['title']}, words at {detail['tape']}",
+                                   className="muted"),
+                          html.Div([chip(text) for text in detail["chips"]], className="chips")])
+        body = html.Div([
             html.Audio(src=f"/clip/{detail['lecture']}/{detail['stop']}.flac", controls=True,
                        preload="none", className="player"),
+            html.Div(detail["note"], className="note boxed") if detail["note"] else None,
+            html.Div(lines, className="texts"),
+            html.Div([html.Span(label, className=f"w w-{mark}") for mark, label in MARKS],
+                     className="marks-key"),
+            html.P("Marks come from the strict alignment, which forgives nothing; hover a word "
+                   "for how each of its tokens was counted.", className="muted"),
             html.Dl([item for label, value in detail["facts"]
                      for item in (html.Dt(label), html.Dd(value))], className="facts"),
             window,
-        ], className="detail")
+        ])
+        return title, body
 
-    def legend():
-        return html.Div([html.Span("Marks: ", className="muted")] +
-                        [html.Span(label, className=f"w w-{mark}") for mark, label in MARKS] +
-                        [html.Span(" by the strict alignment; hover a word for its tokens.",
-                                   className="muted")], className="legend")
+    def open_drawer(stop_key, window=None):
+        title, body = stop_panel(stop_key, window)
+        return title, body, "drawer open"
+
+    @app.callback(Output("drawer-title", "children", allow_duplicate=True),
+                  Output("drawer-body", "children", allow_duplicate=True),
+                  Output("drawer", "className", allow_duplicate=True),
+                  Input("stops-table", "active_cell"), prevent_initial_call=True)
+    def stop_opened(cell):
+        if not cell or not cell.get("row_id"):
+            return no_update, no_update, no_update
+        return open_drawer(cell["row_id"])
+
+    @app.callback(Output("drawer", "className", allow_duplicate=True),
+                  Input("drawer-close", "n_clicks"), Input("url", "pathname"),
+                  prevent_initial_call=True)
+    def drawer_closed(_clicks, _path):
+        return "drawer"
 
     # ---- Errors ---------------------------------------------------------------------------------
-    def errors_page():
+    def errors_page(query):
+        lecture = query.get("lecture") or lecture_options[0]["value"]
         return html.Div([
-            html.H1("Errors"),
-            html.P("The lecturer's stops behind a language's figure. Pairs and runs come from the "
-                   "strict alignment over folded words, which forgives nothing; the figure "
-                   "forgives a romanisation a reader accepts. Key terms are step 10 and are not "
-                   "on this page.", className="muted"),
-            dcc.Dropdown(id="errors-language", options=language_options, value="english",
-                         clearable=False, className="picker"),
-            html.Div(id="errors-content"),
-            html.H2("Errors along one lecture"),
-            html.P("Each stop at its place on the tape. Lanes below zero hold the stops outside "
-                   "the figure. A shaded stretch was not answered: a gap, not agreement. Open "
-                   "circles are the owner's trial answers. Click a stop to open it with its "
-                   "neighbours.", className="muted"),
-            dcc.Dropdown(id="tape-lecture", options=lecture_options,
-                         value=lecture_options[0]["value"], clearable=False,
-                         className="picker wide"),
-            html.Div(id="tape-summary"),
-            dcc.Graph(id="tape-graph", config={"displaylogo": False}),
-            html.Div(id="tape-detail"),
-        ])
-
-    @app.callback(Output("errors-content", "children"), Input("errors-language", "value"))
-    def errors_content(language):
-        found = pairs(language)
-        made = found_runs(language)
-        if not found["stops"]:
-            return html.P(f"No settled stops of the lecturer in {views.name(language)}.",
-                          className="muted")
-        return html.Div([
-            html.P(f"{found['stops']:,} stops ({found['owner_trial']:,} answered in the owner's "
-                   f"trial). The import counts {found['el_errors']:,} errors there. The strict "
-                   f"alignment finds {found['pairs']:,} wrong words ({found['distinct']:,} "
-                   f"different pairs), {made['missing_words']:,} missing and "
-                   f"{made['invented_words']:,} invented, which are the tables' strict columns "
-                   f"({found['el_wrong']:,}, {made['el_missing']:,}, {made['el_extra']:,})."),
-            html.H2("Most-confused words"),
-            html.P("\"reader accepts\": the said word carried diacritics and the written one is a "
-                   "romanisation a reader would recognise (the scorer's rule), so the figure "
-                   "usually forgives it. Click a row to open its first stop.", className="muted"),
-            table(found["rows"], "pairs-table", page_size=15, sort_action="native",
-                  columns=["said", "written", "times", "stops", "reader_accepts", "example"]),
+            html.Div([html.H1("Errors"),
+                      html.P("Where ElevenLabs goes wrong in the lecturer's stops. Wrong, "
+                             "missing and invented words come from the strict alignment, which "
+                             "forgives nothing; the figure forgives a romanisation a reader "
+                             "accepts. Key terms are step 10 and not on this page.",
+                             className="lede")], className="page-head"),
             html.Div([
-                html.Div([html.H2("Invented runs"),
-                          html.P("Written where nothing was said. Click a row to open its "
-                                 "first stop.", className="muted"),
-                          table(made["invented_shape"], "invented-shape"),
-                          table(made["invented"], "invented-table", page_size=10,
-                                columns=["words", "length", "times", "example"])],
-                         className="half"),
-                html.Div([html.H2("Missing runs"),
-                          html.P("Said and not written.", className="muted"),
-                          table(made["missing_shape"], "missing-shape"),
-                          table(made["missing"], "missing-table", page_size=10,
-                                columns=["words", "length", "times", "example"])],
-                         className="half"),
-            ], className="halves"),
-            html.Div(id="errors-detail"),
+                html.Label("Language", htmlFor="errors-language", className="filter-label"),
+                dcc.Dropdown(id="errors-language", options=language_options, value="english",
+                             clearable=False, className="picker"),
+                html.Span("Every lecture: the lecturer's settled stops", className="count"),
+            ], className="filters"),
+            html.Div(id="errors-tiles", className="tiles five"),
+            panel("Errors along the tape", html.Div(id="tape-summary"),
+                  dcc.Graph(id="tape-graph", config={"displayModeBar": False}),
+                  html.Div(id="tape-key", className="legend"),
+                  note="Each stop at its place in the lecture: the lecturer's stops by their "
+                       "error count, the chosen language in colour, other languages grey. Lanes "
+                       "below zero hold stops outside the figure. Grey bands were not answered: "
+                       "a gap, not agreement. Hollow dots are the owner's trial answers. Click a "
+                       "dot to open the stop.", wide=True,
+                  tools=[html.Label("Lecture", htmlFor="tape-lecture", className="filter-label"),
+                         dcc.Dropdown(id="tape-lecture", options=lecture_options, value=lecture,
+                                      clearable=False, className="picker")]),
+            html.Div(id="errors-content"),
         ])
 
-    @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
-                  Input("tape-lecture", "value"))
-    def tape_view(lecture):
-        try:
-            found = tape(lecture)
-        except views.Refused as refusal:
-            return go.Figure(), html.Div(str(refusal), className="refusal")
-        return tape_figure(found), html.Div([
-            html.P(f"{found['title']}: {found['minutes']:.1f} minutes, from "
-                   f"{found['length_from']}. {found['stops']:,} stops, {found['settled_stops']:,} "
-                   f"with a settled text. The stops cover {found['asked_share']} of the tape and "
-                   f"the settled ones {found['settled_share']}; the rest is silence, words nobody "
-                   "was asked about, or unanswered."),
-            html.Ul([html.Li(gap["text"]) for gap in found["gaps"]]) if found["gaps"] else None,
-            html.Div("Timing problems: " + "; ".join(found["problems"]), className="refusal")
-            if found["problems"] else None,
-        ])
+    @app.callback(Output("errors-tiles", "children"), Output("errors-content", "children"),
+                  Input("errors-language", "value"))
+    def errors_content(language):
+        found, made = pairs(language), found_runs(language)
+        strict = found["pairs"] + made["missing_words"] + made["invented_words"]
+
+        def tile(label, value, sub):
+            return html.Section([html.Div(label, className="tile-label"),
+                                 html.Div(f"{value:,}", className="tile-value small"),
+                                 html.Div(sub, className="tile-sub")], className="tile")
+
+        share = lambda n: f"{100 * n / strict:.0f}% of the strict count" if strict else ""
+        tiles = [
+            tile("Stops", found["stops"], f"{found['owner_trial']:,} answered in the owner's "
+                                          "trial"),
+            tile("Errors, the import's count", found["el_errors"], "what the figure counts"),
+            tile("Wrong words", found["pairs"], share(found["pairs"])),
+            tile("Missing words", made["missing_words"], share(made["missing_words"])),
+            tile("Invented words", made["invented_words"], share(made["invented_words"])),
+        ]
+        if not found["stops"]:
+            return tiles, html.P(f"No settled stops of the lecturer in "
+                                 f"{views.name(language)}.", className="note")
+        content = html.Div([
+            panel("Most-confused words", table(
+                found["rows"], "pairs-table",
+                [("said", "Said"), ("written", "Written"), ("times", "Times"),
+                 ("stops", "Stops"), ("reader_accepts", "Reader accepts"),
+                 ("first_seen", "First seen")], page_size=12, sort_action="native"),
+                  note="Folded words. \"Reader accepts\": the said word carried diacritics and "
+                       "the written one is a romanisation a reader recognises, so the figure "
+                       "usually forgives it. Click a row to open its first stop."),
+            panel("Invented and missing runs",
+                  html.Div([run_shape("Invented", made["invented_shape"], "extra"),
+                            run_shape("Missing", made["missing_shape"], "missing")],
+                           className="shapes"),
+                  html.H3("Invented: written where nothing was said"),
+                  table(made["invented"], "invented-table",
+                        [("words", "Words"), ("times", "Times"), ("first_seen", "First seen")],
+                        page_size=6),
+                  html.H3("Missing: said, not written"),
+                  table(made["missing"], "missing-table",
+                        [("words", "Words"), ("times", "Times"), ("first_seen", "First seen")],
+                        page_size=6),
+                  note="Longest runs first. Click a row to open its first stop."),
+        ], className="grid-2")
+        return tiles, content
+
+    def run_shape(title, shape, mark):
+        top = max([row["runs"] for row in shape] + [1])
+        return html.Div([html.Div(title, className="strong")] + [
+            html.Div([html.Span(f"{row['run_length']} word" + ("s" if row["run_length"] != "1"
+                                                                 else ""), className="muted"),
+                      html.Div(html.Div(className=f"meter-fill {mark}",
+                                        style={"width": f"{100 * row['runs'] / top:.0f}%"}),
+                               className="meter thin"),
+                      html.Span(f"{row['runs']:,}", className="num")], className="shape-row")
+            for row in shape], className="shape")
 
     lanes = {"not-lecturer": -1, "timing-in-doubt": -2, "nothing": -3}
     lane_names = {"not-lecturer": "not the lecturer", "timing-in-doubt": "timing in doubt",
                   "nothing": "nothing settled"}
-    colours = {"english": "#2563eb", "sanskrit": "#b45309", "bengali": "#059669",
-               "odia": "#7c3aed", "mixed": "#db2777", "unknown": "#6b7280", "other": "#0f766e"}
 
-    def tape_figure(found):
+    @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
+                  Output("tape-key", "children"), Input("tape-lecture", "value"),
+                  Input("errors-language", "value"))
+    def tape_view(lecture, language):
+        try:
+            found = tape(lecture)
+        except views.Refused as refusal:
+            return go.Figure(), html.Div(str(refusal), className="refusal"), None
+        summary = html.Div([
+            html.Span(found["title"], className="strong"),
+            html.Span(f"{found['minutes']:.1f} minutes"),
+            html.Span(f"{found['settled_stops']:,} of {found['stops']:,} stops settled"),
+            html.Span(f"stops cover {found['asked_share']} of the tape, settled ones "
+                      f"{found['settled_share']}"),
+            html.Span(f"{len(found['gaps'])} unanswered stretch"
+                      + ("es" if len(found["gaps"]) != 1 else "")),
+        ], className="summary")
+        problems = (html.Div("Timing problems: " + "; ".join(found["problems"]),
+                             className="refusal") if found["problems"] else None)
+        key = [html.Span([html.Span(className="key dot", style={"background": colour(language)}),
+                          f"{views.name(language)}, the lecturer"]),
+               html.Span([html.Span(className="key dot grey"), "other languages"]),
+               html.Span([html.Span(className="key band"), "not answered"])]
+        return tape_figure(found, language), html.Div([summary, problems]), key
+
+    def tape_figure(found, language):
         figure = go.Figure()
         groups = {}
         for point in found["points"]:
-            if point["counts_in"] == "lecturer":
-                group = ("lecturer", point["language"])
-            else:
-                group = (point["counts_in"], None)
+            where = point["counts_in"]
+            group = ("chosen" if where == "lecturer" and point["language"] == language
+                     else "other" if where == "lecturer" else where)
             groups.setdefault(group, []).append(point)
-        for (where, language), points in sorted(groups.items(), key=lambda g: str(g[0])):
-            lecturer = where == "lecturer"
+        for group in ("other", "not-lecturer", "timing-in-doubt", "nothing", "chosen"):
+            points = groups.get(group, [])
+            if not points:
+                continue
+            lecturer = group in ("chosen", "other")
+            fill = colour(language) if group == "chosen" else OTHER if group == "other" else "#c2c2c2"
             figure.add_trace(go.Scatter(
                 x=[p["minute"] for p in points],
-                y=[p["errors"] if lecturer else lanes[where] for p in points],
+                y=[p["errors"] if lecturer else lanes[group] for p in points],
                 customdata=[p["key"] for p in points],
                 hovertext=[p["hover"] + (" (owner's trial)" if p["owner_trial"] else "")
                            for p in points],
                 hoverinfo="text", mode="markers",
-                name=(f"{views.name(language)}, the lecturer" if lecturer else lane_names[where]),
-                marker={"size": 7, "color": colours.get(language, "#9ca3af") if lecturer
-                        else "#9ca3af",
+                marker={"size": 9 if group == "chosen" else 7, "color": fill,
+                        "line": {"color": "#ffffff", "width": 1.5},
                         "symbol": ["circle-open" if p["owner_trial"] else "circle"
                                    for p in points]}))
         for gap in found["gaps"]:
-            figure.add_vrect(x0=gap["from_minute"], x1=max(gap["to_minute"],
-                                                           gap["from_minute"] + 0.05),
-                             fillcolor="#e5e7eb", opacity=0.6, line_width=0, layer="below")
+            figure.add_vrect(x0=gap["from_minute"],
+                             x1=max(gap["to_minute"], gap["from_minute"] + 0.05),
+                             fillcolor="#eeeeee", opacity=1, line_width=0, layer="below")
         top = max([p["errors"] or 0 for p in found["points"]] + [3])
-        figure.update_layout(
-            height=420, margin={"l": 120, "r": 20, "t": 20, "b": 50},
-            xaxis={"title": "minutes on the tape", "range": [0, found["minutes"]]},
-            yaxis={"title": "ElevenLabs errors (the import's count)",
-                   "tickvals": [-3, -2, -1] + list(range(0, top + 1, max(1, top // 6))),
-                   "ticktext": [lane_names["nothing"], lane_names["timing-in-doubt"],
-                                lane_names["not-lecturer"]]
-                   + [str(v) for v in range(0, top + 1, max(1, top // 6))],
-                   "range": [-3.6, top + 0.8]},
-            legend={"orientation": "h", "y": -0.2}, plot_bgcolor="white")
+        step = max(1, top // 5)
+        ticks = list(range(0, top + 1, step))
+        figure.update_layout(graph_layout(
+            360, margin={"l": 120, "r": 24, "t": 8, "b": 40},
+            xaxis=axis(range=[0, found["minutes"]], title="minutes into the lecture"),
+            yaxis=axis(tickvals=[-3, -2, -1] + ticks,
+                       ticktext=[lane_names["nothing"], lane_names["timing-in-doubt"],
+                                 lane_names["not-lecturer"]] + [str(t) for t in ticks],
+                       range=[-3.6, top + 0.8], title="errors at the stop")))
         return figure
 
-    @app.callback(Output("tape-detail", "children"), Input("tape-graph", "clickData"),
-                  prevent_initial_call=True)
+    def tape_window(stop_key):
+        try:
+            window = views.tape_window(tables, stop_key)
+        except views.Refused as refusal:
+            return html.Div(str(refusal), className="refusal")
+        return html.Div([
+            html.H3("Its neighbours on the tape"),
+            html.P("ElevenLabs's words, marked against what was said.", className="muted"),
+            html.Div([html.Div([
+                html.Div(f"{item['tape']}  #{item['stop']}  {item['language']}, "
+                         f"{item['counts_in']}", className="line-label"),
+                html.Div(words(item["spans"]) or html.Span("no ElevenLabs words",
+                                                           className="muted"),
+                         className="words"),
+            ], className="line this" if item["this"] else "line") for item in window],
+                className="texts"),
+        ])
+
+    @app.callback(Output("drawer-title", "children", allow_duplicate=True),
+                  Output("drawer-body", "children", allow_duplicate=True),
+                  Output("drawer", "className", allow_duplicate=True),
+                  Input("tape-graph", "clickData"), prevent_initial_call=True)
     def tape_opened(click):
         if not click or not click.get("points"):
-            return no_update
+            return no_update, no_update, no_update
         stop_key = click["points"][0]["customdata"]
-        return stop_panel(stop_key, window=tape_window(stop_key))
+        return open_drawer(stop_key, window=tape_window(stop_key))
 
-    # The three tables always exist together (see `table`), so one callback serves them.
-    @app.callback(Output("errors-detail", "children"),
+    # The three tables are made together, so one callback serves them.
+    @app.callback(Output("drawer-title", "children", allow_duplicate=True),
+                  Output("drawer-body", "children", allow_duplicate=True),
+                  Output("drawer", "className", allow_duplicate=True),
                   Input("pairs-table", "active_cell"), Input("invented-table", "active_cell"),
                   Input("missing-table", "active_cell"),
                   State("pairs-table", "derived_viewport_data"),
@@ -439,26 +751,8 @@ def build(tables, checked: int):
                       "missing-table": (missing_cell, missing_rows)}.get(ctx.triggered_id,
                                                                          (None, None))
         if not cell or not rows or cell["row"] >= len(rows):
-            return no_update
-        return stop_panel(rows[cell["row"]]["example"])
-
-    def tape_window(stop_key):
-        try:
-            window = views.tape_window(tables, stop_key)
-        except views.Refused as refusal:
-            return html.Div(str(refusal), className="refusal")
-        return html.Div([
-            html.H3("Its neighbours on the tape: ElevenLabs's words, marked against what was said"),
-            html.Div([html.Div([
-                html.Div(f"{item['tape']} · {item['stop']} · {item['language']} · "
-                         f"{item['counts_in']}", className="source"),
-                html.Div([html.Span(span["text"], className=f"w w-{span['mark']}",
-                                    title=span["detail"]) for span in item["spans"]]
-                         or html.Span("no ElevenLabs words", className="muted"),
-                         className="words"),
-            ], className="line this" if item["this"] else "line") for item in window],
-                className="texts"),
-        ])
+            return no_update, no_update, no_update
+        return open_drawer(rows[cell["row"]]["example"])
 
     return app
 

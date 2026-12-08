@@ -111,7 +111,11 @@ def language(name: str, main: dict, lectures: list[dict]) -> dict:
         "answered_both_are_right": {"stops": 1, "stops_charging_an_error": 1, "errors": 2,
                                     "figure_if_not_errors": if_not},
         "pass_mark": None, "pass_mark_reason": "no pass mark has been set for this language",
+        # The parts add up to the 20 words in the lectures, as the estimator's do.
         "words": {"in_the_lectures": 20, "in_the_figure": main["words"],
+                  "no_stop_asks_about": 18 - main["words"], "in_stops_with_nothing_settled": 2,
+                  "timing_in_doubt": 0, "no_elevenlabs_version": 0,
+                  "left_out_as_the_owners_trial": 0,
                   "in_the_figure_from_the_owners_trial": 0, "share_in_the_figure": 0.55},
         "outside_the_figure": {
             "not_the_lecturer": {"stops": 1, "elevenlabs_words": 2},
@@ -206,6 +210,15 @@ class Loading(Folder):
         lectures = [dict(LECTURES[0], lecturer_el_errors=6), *LECTURES[1:]]
         write_tables(self.folder, lectures=lectures)
         with self.assertRaisesRegex(views.Refused, "5 errors in 11 words"):
+            views.load(self.folder)
+
+    def test_refuses_an_estimate_whose_word_parts_do_not_add_up(self):
+        write_tables(self.folder)
+        path = self.folder / "estimate.json"
+        estimate = json.loads(path.read_text(encoding="utf-8"))
+        estimate["languages"][0]["words"]["no_stop_asks_about"] += 1
+        path.write_text(json.dumps(estimate), encoding="utf-8")
+        with self.assertRaisesRegex(views.Refused, "add up to 21, and the lectures hold 20"):
             views.load(self.folder)
 
     def test_refuses_a_missing_table(self):
@@ -375,6 +388,38 @@ class Pages(Folder):
                          ["0007"])
         self.assertEqual([r["id"] for r in views.stop_rows(self.tables, counts_in="nothing")],
                          ["lec/0005", "lec/0006", "quiet/0001"])
+        self.assertEqual([r["id"] for r in views.stop_rows(self.tables, answer="not-lecturer")],
+                         ["lec/0004"])
+        self.assertEqual(len(views.stop_rows(self.tables, answer="none")), 3)
+        self.assertEqual([r["stop"] for r in views.stop_rows(self.tables, language="english",
+                                                             with_errors=True)],
+                         ["0001", "0002", "0003", "0004"])
+
+    def test_where_each_languages_words_went_adds_up_to_its_whole(self):
+        english = self.tables.estimate["languages"][0]
+        parts = views.coverage(english["words"], "english")
+        self.assertEqual([(p["label"], p["words"]) for p in parts],
+                         [("in the figure", 11), ("no stop asks about them", 7),
+                          ("in stops nobody has settled", 2)])
+        self.assertAlmostEqual(sum(p["share"] for p in parts), 1.0)
+
+    def test_lecture_matrix_sums_stops_over_languages(self):
+        row = next(r for r in views.lecture_matrix(self.tables) if r["lecture"] == LECTURE)
+        self.assertEqual((row["done"], row["total"], row["owner_share"]), (5, 7, 0.2))
+        self.assertEqual(row["cells"]["english"]["rate_text"], "under 100 words")
+        self.assertIsNone(row["cells"]["bengali"])
+        quiet = next(r for r in views.lecture_matrix(self.tables) if r["lecture"] == QUIET)
+        self.assertEqual(quiet["cells"]["english"]["rate_text"], "no answers yet")
+
+    def test_short_names_are_the_reviews_own(self):
+        self.assertEqual(views.short_name("cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar"),
+                         "Cc. Ādi 3.19-21")
+        self.assertEqual(views.short_name("cc-adi-lila-9-46-a-true-attitude"), "Cc. Ādi 9.46")
+        self.assertEqual(views.short_name("bg-3-37-the-duty-of-a-human-being-brisbane"),
+                         "BG 3.37")
+        self.assertEqual(views.short_name("sb-8-9-26-x"), "SB 8.9.26")
+        self.assertEqual(views.short_name("evening-darshan-about-bhubaneswar-temple"),
+                         "Evening darshan")
 
     def test_lecture_without_answers_says_so_and_small_counts_get_no_rate(self):
         rows = {(r["lecture"], r["language"]): r for r in views.lecture_table(self.tables)}

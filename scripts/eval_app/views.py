@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,10 +71,34 @@ class Tables:
     no_estimate: str | None
     by_key: dict[str, dict] = field(default_factory=dict, repr=False)
     titles: dict[str, str] = field(default_factory=dict, repr=False)
+    short: dict[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         self.by_key = {key(row): row for row in self.stops}
         self.titles = {row["lecture"]: row["title"] for row in self.lectures}
+        names = {lecture: short_name(lecture) for lecture in self.titles}
+        clash = {n for n in names.values() if list(names.values()).count(n) > 1}
+        # Two lectures that would share a short name keep their titles instead.
+        self.short = {lecture: self.titles[lecture] if n in clash else n
+                      for lecture, n in names.items()}
+
+
+BOOKS = {"adi": "Ādi", "madhya": "Madhya", "antya": "Antya"}
+
+
+def short_name(lecture: str) -> str:
+    """A lecture's name as the review speaks of it: `Cc. Ādi 3.19-21`, `BG 3.37`, `Arrival class`."""
+    found = re.match(r"cc-(adi|madhya|antya)-lila-(\d+)-(\d+)(?:-(\d+))?(?=-|$)", lecture)
+    if found:
+        return (f"Cc. {BOOKS[found[1]]} {found[2]}.{found[3]}"
+                + (f"-{found[4]}" if found[4] else ""))
+    found = re.match(r"bg-(\d+)-(\d+)(?=-|$)", lecture)
+    if found:
+        return f"BG {found[1]}.{found[2]}"
+    found = re.match(r"sb-(\d+)-(\d+)-(\d+)(?=-|$)", lecture)
+    if found:
+        return f"SB {found[1]}.{found[2]}.{found[3]}"
+    return " ".join(lecture.split("-")[:2]).capitalize()
 
 
 def key(row: dict) -> str:
@@ -142,6 +167,8 @@ def check_estimate(folder: Path, estimate: dict, manifest: dict, lectures: list[
                           "Run scripts.eval_estimate again with --replace")
     rows = {(row["lecture"], row["language"]): row for row in lectures}
     for language in estimate["languages"]:
+        if "words" in language:
+            coverage(language["words"], language["language"])
         for entry in language["lectures"]:
             row = rows.get((entry["lecture"], language["language"]))
             counts = (row["lecturer_el_errors"], row["lecturer_el_words"]) if row else None
@@ -389,6 +416,90 @@ def overview(tables: Tables) -> dict:
     return page
 
 
+COVERAGE = (("in_the_figure", "in the figure"),
+            ("no_stop_asks_about", "no stop asks about them"),
+            ("in_stops_with_nothing_settled", "in stops nobody has settled"),
+            ("timing_in_doubt", "timing in doubt"),
+            ("no_elevenlabs_version", "no ElevenLabs version"),
+            ("left_out_as_the_owners_trial", "left out as the owner's trial"))
+
+
+def coverage(words: dict, language: str = "") -> list[dict]:
+    """Where a language's words went, as parts of the lectures' whole; Refused if they do not add up."""
+    total = words["in_the_lectures"]
+    parts = [{"part": part, "label": label, "words": words.get(part, 0),
+              "share": words.get(part, 0) / total if total else 0.0}
+             for part, label in COVERAGE]
+    if sum(part["words"] for part in parts) != total:
+        raise Refused(f"{ESTIMATE}: the {language} words in the figure, unasked, unsettled, in "
+                      f"doubt and left out add up to {sum(p['words'] for p in parts)}, and the "
+                      f"lectures hold {total}")
+    return [part for part in parts if part["words"]]
+
+
+def forest(tables: Tables) -> list[dict]:
+    """Each language with a rate: the figure, its interval, and each lecture's own rate."""
+    if tables.estimate is None:
+        return []
+    rows = []
+    for entry in tables.estimate["languages"]:
+        figure = entry["figure"]
+        if figure["rate"] is None:
+            continue
+        rows.append({"language": entry["language"], "name": name(entry["language"]),
+                     "rate": figure["rate"], "low": figure["low"], "high": figure["high"],
+                     "lectures": [{"name": tables.short.get(lecture["lecture"],
+                                                            lecture["lecture"]),
+                                   "rate": lecture["rate"], "words": lecture["words"],
+                                   "errors": lecture["errors"]}
+                                  for lecture in entry["lectures"] if lecture["rate"] is not None]})
+    return rows
+
+
+def lecture_matrix(tables: Tables) -> list[dict]:
+    """One row per lecture: progress over all its stops, and its own rate in each language.
+
+    `pull` is how many points the language's figure moves with this lecture in it, against the
+    figure without it: positive means the lecture raises the error rate.
+    """
+    figures = {entry["language"]: entry for entry in (tables.estimate or {}).get("languages", [])}
+    by_lecture: dict[str, dict[str, dict]] = defaultdict(dict)
+    for row in tables.lectures:
+        by_lecture[row["lecture"]][row["language"]] = row
+    minimum = tables.manifest["rules"]["minimum_words_for_a_rate"]
+    matrix = []
+    for lecture, rows in sorted(by_lecture.items(), key=lambda item: tables.short[item[0]]):
+        done = sum(row["stops_done"] for row in rows.values())
+        total = sum(row["stops_total"] for row in rows.values())
+        owner = sum(row["stops_done_owner_trial"] for row in rows.values())
+        entries = {language: next((e for e in figure["lectures"] if e["lecture"] == lecture), None)
+                   for language, figure in figures.items()}
+        cells = {}
+        for language in FIGURE_LANGUAGES:
+            row, entry = rows.get(language), entries.get(language)
+            if row is None:
+                cells[language] = None
+                continue
+            rate = row["lecturer_el_error_rate"]
+            figure_rate = figures.get(language, {}).get("figure", {}).get("rate")
+            pull = (None if entry is None or entry["rate_without_it"] is None
+                    or figure_rate is None else 100 * (figure_rate - entry["rate_without_it"]))
+            cells[language] = {
+                "rate": rate, "rate_text": percent(rate) if rate is not None else
+                ("no answers yet" if row["stops_done"] == 0
+                 else f"under {minimum} words"),
+                "errors": row["lecturer_el_errors"], "words": row["lecturer_el_words"],
+                "pull": pull}
+        answered = next((e["answered"] for e in entries.values() if e), "")
+        matrix.append({"lecture": lecture, "short": tables.short[lecture],
+                       "title": tables.titles[lecture],
+                       "minutes": max(row["minutes"] for row in rows.values()),
+                       "done": done, "total": total, "progress": done / total if total else 0.0,
+                       "owner_share": owner / done if done else None, "answered": answered,
+                       "cells": cells})
+    return matrix
+
+
 # ---- Lectures --------------------------------------------------------------------------------
 
 def lecture_table(tables: Tables, language: str | None = None) -> list[dict]:
@@ -436,8 +547,10 @@ def lecture_table(tables: Tables, language: str | None = None) -> list[dict]:
 # ---- Stops -----------------------------------------------------------------------------------
 
 def stop_rows(tables: Tables, language: str | None = None, lecture: str | None = None,
-              counts_in: str | None = None) -> list[dict]:
-    """The stop table as the Stops page lists it. `counts_in` "nothing" picks unsettled stops."""
+              counts_in: str | None = None, answer: str | None = None,
+              with_errors: bool = False) -> list[dict]:
+    """The stop table as the Stops page lists it. `counts_in` "nothing" picks unsettled stops;
+    `answer` "none" picks unanswered ones; `with_errors` keeps stops where ElevenLabs erred."""
     rows = []
     for row in tables.stops:
         if language and row["counted_as"] != language:
@@ -446,8 +559,12 @@ def stop_rows(tables: Tables, language: str | None = None, lecture: str | None =
             continue
         if counts_in and (row["counts_in"] or "nothing") != counts_in:
             continue
+        if answer and (row["answer"] or "none") != answer:
+            continue
+        if with_errors and not row["el_errors"]:
+            continue
         rows.append({
-            "id": key(row), "lecture": tables.titles.get(row["lecture"], row["lecture"]),
+            "id": key(row), "lecture": tables.short.get(row["lecture"], row["lecture"]),
             "stop": row["stop"], "tape": clock(row["start"]), "seconds": row["start"],
             "language": row["counted_as"], "labelled": row["language"], "kind": row["kind"],
             "state": row["state"], "answer": row["answer"] or "", "by_role": row["by_role"] or "",
@@ -548,10 +665,22 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
         facts.append(("Folded letters wrong", f"{row['el_letter_errors']} of "
                       f"{row['letters_settled']} (diacritics folded away, spaces removed)"))
     return {"key": stop_key, "lecture": row["lecture"], "stop": row["stop"], "note": note,
+            "where": where(tables, stop_key), "title": tables.titles.get(row["lecture"], ""),
+            "tape": f"{clock(row['start'])} to {clock(row['end'])}",
+            "chips": [name(row["counted_as"]), COUNTS_IN[row["counts_in"]],
+                      row["answer"] or "unanswered",
+                      "owner's trial" if row["trial_answer"] else
+                      "team" if row["trial_answer"] is False else ""],
             "lines": lines, "facts": [(label, value) for label, value in facts if value != ""]}
 
 
 # ---- Errors ----------------------------------------------------------------------------------
+
+def where(tables: Tables, stop_key: str) -> str:
+    """A stop named for a reader: `BG 3.37 #0348`."""
+    lecture, stop = stop_key.rsplit("/", 1)
+    return f"{tables.short.get(lecture, lecture)} #{stop}"
+
 
 def figure_stops(tables: Tables, language: str):
     """The stops behind a language's figure that have a text to align: the lecturer's, settled,
@@ -587,6 +716,7 @@ def confused_pairs(tables: Tables, language: str, limit: int = 50) -> dict:
                                                            and recognisable(*pair))
     rows = [{"said": said, "written": written, "times": count, "stops": len(stops[(said, written)]),
              "reader_accepts": "yes" if accepted[(said, written)] else "",
+             "first_seen": where(tables, example[(said, written)]),
              "example": example[(said, written)]}
             for (said, written), count in pairs.most_common(limit)]
     return {"rows": rows, "pairs": sum(pairs.values()), "distinct": len(pairs), **totals}
@@ -626,6 +756,7 @@ def runs(tables: Tables, language: str, limit: int = 40) -> dict:
         ordered = sorted(found[kind].items(), key=lambda item: (-len(item[0].split()), -item[1],
                                                                item[0]))
         return [{"words": text, "length": len(text.split()), "times": count,
+                 "first_seen": where(tables, example[(kind, text)]),
                  "example": example[(kind, text)]} for text, count in ordered[:limit]]
 
     def shape(kind: str) -> list[dict]:

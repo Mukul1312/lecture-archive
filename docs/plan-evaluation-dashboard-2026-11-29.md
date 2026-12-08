@@ -594,7 +594,7 @@ of the 344). The "not sure of the language" value he asked for is part of the fo
 
 **Built, tests passing, committed on `eval-app`, not pushed:** `scripts/eval_app/` with the
 Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into page content and has
-29 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
+33 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
 `app.py` is the Dash layout and callbacks, checked by hand. Nothing is written to `data/reference`.
 
 ```
@@ -630,6 +630,27 @@ Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into pag
   click opens the stop with three neighbours either side, ElevenLabs's words marked. Key terms are
   step 10 and are not here.
 
+**Redesigned the same day, after Mukul found the first layout hard to use.** It now reads as a
+monitoring console, not a report. A dark bar holds the four pages, the TRIAL mark and the
+export. The pickers sit in one row above what they scope. Figures go in tiles, one chart answers
+each question, and a stop opens in a panel on the right, so the list it came from stays in view.
+Colours are the dataviz skill's checked palette (English blue, Sanskrit orange, Bengali aqua,
+every other language grey), always beside the language's name.
+
+- **Overview** leads with the finding as its title. Under it are the three language tiles, an
+  interval chart (each figure, its 95% interval and every lecture's own rate on one axis) and a
+  segmented bar per language. Each bar shows where the language's words went: in the figure, in
+  no stop, in stops nobody settled, timing in doubt, no ElevenLabs version, or the owner's trial
+  left out. `views.coverage` refuses parts that do not add up to the lectures' words.
+- **Lectures** is one row per lecture with a column per language. Each cell gives the rate, a
+  bar, errors in words, and how many points the lecture moves its figure. Links open the
+  lecture's stops and its tape. The full per-language table is kept below, folded.
+- **Stops** gains filters for the answer and for stops with errors. Lecture names are short
+  (`BG 3.37`, `Cc. Ādi 3.19-21`), and `?lecture=` preselects one.
+- **Errors** has tiles for stops, the import's errors, and the wrong, missing and invented words.
+  The tiles span every lecture. The lecture picker sits in the tape panel's own header, because
+  it scopes the tape alone.
+
 **Where it differs from section 8 as written, and why:**
 
 - **Every mark, pair and run comes from the strict alignment** (`word_errors.align` over the
@@ -663,8 +684,9 @@ Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into pag
   carries `no-store` and a policy allowing nothing from outside, and the page names no outside
   address. plotly.js is served from this machine. The outside addresses inside it belong to map
   and Chart Studio features these pages do not use, and the policy blocks them.
-- **Not seen in a browser.** The browser extension was not connected from this chat, so the
-  layout, the colours and clip playback are unchecked by eye.
+- **Seen in Chrome** after the redesign: all four pages, a stop opened from a row and from a tape
+  dot (with its neighbours), and a clip loaded in the page (FLAC, range request answered 206,
+  7.3 s). The console showed no errors on any page.
 
 **Found and fixed before commit:** the "both are right" line gave the second figure's remaining
 errors as the errors taken off (English said 1,178; it is 162). A test now pins both numbers.
@@ -674,9 +696,29 @@ errors as the errors taken off (English said 1,178; it is 162). A test now pins 
 1. Run the first command above; it prints the agreement check, then the address.
 2. Overview: English 5.68%, interval 3.36% to 9.58%; Sanskrit 29.63%; Bengali 22.38%. The orange
    TRIAL line is at the top of every page.
-3. Stops: pick Sanskrit, click a row; the three texts appear with marks, and the clip plays.
-4. Errors: pick a lecture under "Errors along one lecture", click a dot; the stop and its
-   neighbours open below.
+3. Stops: pick Sanskrit, click a row; the stop opens on the right with the three texts marked,
+   and the clip plays.
+4. Errors: pick a lecture in the header of "Errors along the tape", click a dot; the stop and
+   its neighbours open on the right.
+
+**Found on the tape, measured, not fixed: missing words a neighbouring stop also counts.** Stop
+0185 of the Arrival address (158.78 to 160.13 s) is settled "it is not anything of mine". Stop
+0040 (159.62 to 160.18 s) lies inside it and is settled "anything of", and 0186 starts 0.1 s
+later with "mine". ElevenLabs wrote those words in 0040 and 0186, so they count as correct there
+and as three missing words in 0185. This is the double charge 2f names for fixes over 12 words,
+and here it happens with a fix of six. 1,443 of the 6,973 English stops behind the figure overlap
+another such stop in time. How many of the figure's missing words are counted twice in this way
+lies between two measurements, neither exact:
+
+- **At most 150 English, 15 Sanskrit, 0 Bengali.** These are missing words that ElevenLabs wrote
+  in a stop overlapping or within 0.5 s. This is a ceiling, because a common word in a neighbour
+  matches by chance too.
+- **At least 19 English.** These are runs of two or more missing words found in the same order in
+  one stop that overlaps in time. It misses 0185 itself, whose run is split over two neighbours.
+
+English has 1,340 errors, so the share is between about 1% and 11%. The import's count is the
+figure's (rule 6), so the app shows the count as it is. Whether the import should stop counting
+these words twice is Mukul's decision, along with "both are right".
 
 **Still open:** the same three decisions as in 2f (which "both are right" figure is the rate,
 which spellings count as equal, confirming `TRIAL_IDS_CONFIRMED`). Whether the stop list
