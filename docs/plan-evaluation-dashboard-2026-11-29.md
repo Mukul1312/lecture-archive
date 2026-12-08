@@ -236,7 +236,8 @@ import's results for all ten lectures; the build refuses otherwise.
 
 ## 2c. Decisions of 8 December 2026: language is compulsory, and who fills it in
 
-Decided by Mukul on 8 December in the discussion chat. **Nothing in this section is built.**
+Decided by Mukul on 8 December in the discussion chat. **Points 1 and 2 of "To build" are built in
+chat B, 8 December: see 2c.1. Point 3 is not.**
 
 **His decisions, in his words:**
 
@@ -338,6 +339,96 @@ Nothing in section 2c is left for him to decide.
   marked not sure would be complete and stay under `unknown` in the tables.
 - **On the app's side** the list and the nudge wait for Mukul's go-ahead there, and the progress
   change waits for the format change here.
+
+### 2c.1 Chat B, 8 December 2026: the format change, the import and the tables
+
+**Mukul's answers to the two questions 2g left him** (asked with the figures above):
+
+- **A stop with no recorded listening: three classes, with a reach check.** (1) Played on its own
+  screen in any of the answers in the chain of the answer that counts: counted. (2) Not played
+  there, but it lies inside the clip of the stop that person answered just before, and that
+  clip played at least as long as it takes to reach this stop's end from the clip's start:
+  counted, and marked. (3) Neither: kept out of the figures in a count of its own, and sent back
+  to the same reviewer. The reach check is a lower bound, since a replay also adds seconds.
+- **A "not the lecturer" answer is exempt from the language rule.** It completes an `unknown`
+  stop without a language.
+
+**Mukul's answers after reading this record, 8 December** (in the chat that merged A and B):
+
+- **The reach check stays strict.** The 8 stops inside a neighbouring clip that fail it, short
+  by 0.18 to 5.96 s, stay `not-played` and go back to their reviewers. No tolerance is added.
+- **D1 applies to every answer, as built:** records of every version and anyone's answer that
+  counts, a supervisor's included. The 313 stops go back to their reviewers for a language.
+
+**Built, tests passing, committed on `compulsory-language`, not pushed:** `dea52b8` (the format),
+`8fbdfb3` (tables, estimator, import), `83c127f` (the reach check's boundary, the printout), and
+the commit that adds this record. The 7 test modules that use this code pass (208 tests).
+
+**1. The format: answers 1.2** (`contracts/review/`, README item 11).
+
+- `spoken_language` gains `not-sure`, allowed only on a stop labelled `unknown` (rule A10),
+  since the app's menu offers "Not sure" only there. Allowing it elsewhere later only adds.
+- Rule D1: on a stop labelled `unknown` the answer that counts completes the stop only with a
+  `spoken_language`, `not-sure` included; `not-lecturer` is exempt. It refuses no file, applies
+  to records of every version and to anyone's answer that counts (a supervisor's too), and lives
+  in `scripts/review_contract.py` as `stop_complete` and `language_missing`.
+- Six examples: version 3 of the example package adds one `unknown` stop (#0179) for them to
+  answer. The index's new `completes_its_stop` says what D1 gives each answer example.
+- **The change order (README, Versioning) is at step 1.** Step 2: `review-assistance` re-pins
+  `contracts/review/` at `dea52b8` or later; its tests then fail on the six new examples until
+  it saves "Not sure" as `not-sure` in answers 1.2, checks A10 and counts progress by D1. No
+  package uses anything new, so step 4 asks nothing here. The reader here already takes 1.2.
+
+**2. The import and the tables (`eval-tables/0.2`).**
+
+- A stop row reads every answer in the chain of the one that counts (`supersedes`):
+  `answers_given`, `active_seconds_total` and `active_seconds_first` (`active_seconds` is still
+  the counting answer's), `played_seconds`, `listening`, `heard_in_clip_of`, and
+  `language_given_at` with `language_given_with_clip_played` (the first answer of the chain to
+  name the language that counts, 1 being the first answer). `complete` and `language_missing`
+  are D1's.
+- `listening` takes the three classes. The neighbour is the record that person wrote just
+  before any answer of the chain, ordered by parsed time (as text, `38.55Z` sorts before
+  `38.5Z`). The reach is rounded to milliseconds: #0572 of Cc. Ādi 4.256-258 played 7.2 s
+  against 7.2000000000000455. `not-played` is a new `counts_in`, after timing-in-doubt and
+  before not-lecturer. An answer without `clip_played_seconds` is refused; none of the 10,064
+  records in the three exports lacks it.
+- A lecture row adds `stops_missing_language`, `not_played_stops`, `_words`, `_el_errors` and
+  `neighbouring_clip_stops`; `complete` is D1 over every stop. The manifest adds `listening`
+  and three rules. `not-sure` never moves a stop out of `unknown`.
+- The import counts `not-sure` and the stops missing a language apart from corrections.
+- The estimator keeps `not-played` stops outside its figure as counts, and now **refuses a
+  `counts_in` it does not know**: before, any value other than the three it named fell through
+  to the lecturer's figure.
+
+**Measured on export `2026-12-07T161906Z`**, tables rebuilt in this worktree's copy from
+`83c127f` with `--count-unknown-as-heard` (the main checkout's tables and estimate are
+untouched):
+
+- Of 9,106 answers that count: 9,049 played their own clip (75 of them only in an earlier
+  answer of the chain), 18 were heard in the clip answered just before, 39 have no record of
+  being played (`reviewer-04` 37, `reviewer-01` 2; one is also timing-in-doubt and counts
+  there). Of the 26 that lie inside a neighbouring clip that played, 8 fail the reach check,
+  short by 0.18, 0.34, 0.44, 0.5, 0.98, 1.1, 3.59 and 5.96 s.
+- The lecturer's figures lose those 38 stops: English 23,611 words and 1,340 errors become
+  23,473 and 1,329; Sanskrit 1,807 and 534 become 1,771 and 531; Bengali 688 and 154 become
+  668 and 149. The estimator under 2f's settings: English 5.68% becomes 5.66% (3.34 to 9.60%),
+  Sanskrit 29.63% becomes 30.07%, Bengali 22.38% becomes 22.31%. TRIAL export, these lectures.
+- D1: 313 stops lack a language, the 344 above less the 31 "not the lecturer". By lecture as
+  in 2c, except Cc. Ādi 7.108-109 5 and the evening darshan 12. No lecture is complete. Every
+  one of the 313 settles text; none is a "can't tell".
+- 548 answers that count replaced earlier ones. At 329 the language that counts arrived after
+  the first answer, and at 77 of those no clip played on the answer that gave it.
+
+**Left for the merge and after:**
+
+- Tables 0.2 carry a `counts_in` value chat A's screens have not seen. Whoever merges this
+  branch after A checks A's readers of `counts_in`.
+- In this worktree's copy, `eval/2026-12-07T161906Z/sde/` was built from the 0.1 tables and is
+  stale; make it again with `scripts.eval_export_sde` after the merge, with the main checkout's
+  tables and estimate.
+- The 39 stops to send back are the stop rows whose `listening` is `not-played`. Sending them
+  back is the app's (point 3).
 
 ## 2d. Update, 8 December 2026: the clips, and how the rest is divided
 
@@ -594,6 +685,190 @@ rights needed):
 the 57 lie inside a neighbouring clip the reviewer did play), and yes to exempting a "not the
 lecturer" answer from the language rule (31 of the 344). The "not sure of the language" value he
 asked for is part of the format change.
+
+## 2h. Update, 8 December 2026: steps 6 and 7, our app (Fresh 3, chat A)
+
+**Built, tests passing, committed on `eval-app`, not pushed:** `scripts/eval_app/` with the
+Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into page content and has
+38 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
+`app.py` is the Dash layout and callbacks, checked by hand. Nothing is written to `data/reference`.
+
+```
+.venv-eval/Scripts/python.exe -m scripts.eval_app.app          # http://127.0.0.1:8060/
+.venv/Scripts/python.exe -m unittest tests.eval_app.test_views
+```
+
+**What each page shows:**
+
+- **Overview:** one card each for English, Sanskrit and Bengali. Each card gives the
+  estimator's rate and 95% interval, errors and words, lectures, the share of the lectures' words in
+  the figure, the words resting on the owner's trial answers, whole lectures only, and the "both
+  are right" second figure, labelled. Then what stays outside the figure and what the claim
+  leaves out, as `estimate.json` words them. Odia, `other`, `mixed` and `unknown` are listed with
+  counts and the reason they have no rate. The page also gives how to read the figure, the
+  interval check on made-up lectures, the rules the estimate was made under, and the checks. With
+  no `estimate.json` the page says "No figure yet" and why, with the counts that exist.
+- **Lectures:** each lecture and language: stops done, complete, whole or part, words heard and
+  their share, the lecturer's words and errors, the lecture's own rate (no rate under 100 words,
+  none for `mixed` and `unknown`, "No answers yet" with no answers), and the language's figure
+  with that lecture left out.
+- **Stops:** all 9,764 stops. Lists for language, lecture and where a stop counts; columns
+  filter and sort in the browser. A click opens the stop: what was said, ElevenLabs's words and
+  the published words, each written word marked against what was said with diacritics intact,
+  its clip, and its facts, the import's count beside the strict split.
+- **Errors**, per language, over the lecturer's stops behind the figure: most-confused word pairs
+  (with "reader accepts" where the scorer's romanisation rule would forgive), invented and
+  missing runs, each row opening its first stop. Then **errors along one lecture**, MeetEval's
+  fallback: every stop at its place on the tape, the lecturer's stops by error count and
+  coloured by language, and lanes below zero for "not the lecturer", "timing in doubt" and
+  "nothing settled". Unanswered stretches are shaded and listed as gaps, the share of the tape the
+  stops and the settled stops cover is given, and so is any stop past the end of the audio. A
+  click opens the stop with three neighbours either side, ElevenLabs's words marked. Key terms are
+  step 10 and are not here.
+
+**Redesigned the same day, after Mukul found the first layout hard to use.** It now reads as a
+monitoring console, not a report. A dark bar holds the four pages, the TRIAL mark and the
+export. The pickers sit in one row above what they scope. Figures go in tiles, one chart answers
+each question, and a stop opens in a panel on the right, so the list it came from stays in view.
+Colours are the dataviz skill's checked palette (English blue, Sanskrit orange, Bengali aqua,
+every other language grey), always beside the language's name.
+
+- **Overview** leads with the finding as its title. Under it are the three language tiles, an
+  interval chart (each figure, its 95% interval and every lecture's own rate on one axis) and a
+  segmented bar per language. Each bar shows where the language's words went: in the figure, in
+  no stop, in stops nobody settled, timing in doubt, no ElevenLabs version, or the owner's trial
+  left out. `views.coverage` refuses parts that do not add up to the lectures' words.
+- **Lectures** is one row per lecture with a column per language. Each cell gives the rate, a
+  bar, errors in words, and how many points the lecture moves its figure. Links open the
+  lecture's stops and its tape. The full per-language table is kept below, folded.
+- **Stops** gains filters for the answer and for stops with errors. Lecture names are short
+  (`BG 3.37`, `Cc. Ādi 3.19-21`), and `?lecture=` preselects one.
+- **Errors** has tiles for stops, the import's errors, and the wrong, missing and invented words.
+  The tiles span every lecture. The lecture picker sits in the tape panel's own header, because
+  it scopes the tape alone.
+
+**Every label explains itself.** Mukul asked for this after reading the stop panel. A dotted
+underline marks a label or code that explains itself on hover or keyboard focus. This covers every
+fact, chip, text line and mark in the stop panel, the Overview tiles, the Lectures headings, the
+Stops columns and the Errors tiles. The wording lives in `views.FIELD_HELP`, `CODE_HELP` and
+`STOP_COLUMNS`, and the codes follow `contracts/review/README.md`. `load` refuses tables holding a
+kind, state, answer or role with no explanation, and a test holds `CODE_HELP` to the review
+contract's whole vocabulary. A new answer kind from section 2c therefore stops the app with a
+message naming it, rather than showing an unexplained code.
+
+**Where it differs from section 8 as written, and why:**
+
+- **Every mark, pair and run comes from the strict alignment** (`word_errors.align` over the
+  import's tokens), because the import's own count (`score`, `difflib`) gives a total, not a
+  word-by-word account. Pages say "strict" wherever this is shown. On start-up the app works out
+  every settled stop's strict split from the texts the tables store, and refuses to start if one
+  is not the tables' `el_wrong`, `el_missing`, `el_extra`.
+- **The app refuses an estimate not made from these tables:** the three tables' hashes, the
+  export's name, and every lecture's errors and words against `lecturer_el_errors` and
+  `lecturer_el_words`.
+- **A clip plays only if its window in `clips.json` is the stop's window** (within 1 ms).
+- **The exported reviewer id appears nowhere**, as rule 11 says: `mukul` is a name. Roles, and
+  "owner's trial" or "team" per stop, are shown.
+- `languages.json` is not read; its "estimator not built" is out of date, and the estimate is
+  the source.
+
+**Measured on export `2026-12-07T161906Z`:**
+
+- The strict split from the stored texts equals the tables' on all 9,103 settled stops that have
+  an ElevenLabs version. The check takes about 3 s.
+- The estimate's per-lecture errors and words equal the lecture table's in every language, and
+  all 9,764 clip windows equal their stops'.
+- 27 texts (20 settled, 4 ElevenLabs, 3 published) cannot be marked word by word, because the
+  text rules work across words there (a bracketed verse reference, `s-` read as `is`). Those
+  lines are shown as counted, folded, and say so.
+- English: 6,973 stops behind the figure; 581 wrong words in 475 different pairs, which is the
+  table's strict wrong count; the most frequent pair is `caitanya` written `chaitanya` (19 times).
+- Through the app's own callbacks on the real tables, every page and click answers. The full
+  stop list is 5.4 MB and comes back in 0.3 s. The English Errors page takes about 4 s the first
+  time and is then kept. A clip comes back as `audio/flac` with range requests. Every response
+  carries `no-store` and a policy allowing nothing from outside, and the page names no outside
+  address. plotly.js is served from this machine. The outside addresses inside it belong to map
+  and Chart Studio features these pages do not use, and the policy blocks them.
+- **Seen in Chrome** after the redesign: all four pages, a stop opened from a row and from a tape
+  dot (with its neighbours), and a clip loaded in the page (FLAC, range request answered 206,
+  7.3 s). The console showed no errors on any page.
+
+**Found and fixed before commit:** the "both are right" line gave the second figure's remaining
+errors as the errors taken off (English said 1,178; it is 162). A test now pins both numbers.
+
+**Manual check:**
+
+1. Run the first command above; it prints the agreement check, then the address.
+2. Overview: English 5.68%, interval 3.36% to 9.58%; Sanskrit 29.63%; Bengali 22.38%. The orange
+   TRIAL line is at the top of every page.
+3. Stops: pick Sanskrit, click a row; the stop opens on the right with the three texts marked,
+   and the clip plays.
+4. Errors: pick a lecture in the header of "Errors along the tape", click a dot; the stop and
+   its neighbours open on the right.
+5. With a stop open, click another row: the panel moves to it. Click empty page, press Esc or
+   click the x: the panel closes. Click the same row again: it reopens, with the player at full
+   width.
+
+**Found on the tape, measured, not fixed: missing words a neighbouring stop also counts.** Stop
+0185 of the Arrival address (158.78 to 160.13 s) is settled "it is not anything of mine". Stop
+0040 (159.62 to 160.18 s) lies inside it and is settled "anything of", and 0186 starts 0.1 s
+later with "mine". ElevenLabs wrote those words in 0040 and 0186, so they count as correct there
+and as three missing words in 0185. This is the double charge 2f names for fixes over 12 words,
+and here it happens with a fix of six. 1,443 of the 6,973 English stops behind the figure overlap
+another such stop in time. How many of the figure's missing words are counted twice in this way
+lies between two measurements, neither exact:
+
+- **At most 150 English, 15 Sanskrit, 0 Bengali.** These are missing words that ElevenLabs wrote
+  in a stop overlapping or within 0.5 s. This is a ceiling, because a common word in a neighbour
+  matches by chance too.
+- **At least 19 English.** These are runs of two or more missing words found in the same order in
+  one stop that overlaps in time. It misses 0185 itself, whose run is split over two neighbours.
+
+English has 1,340 errors, so the share is between about 1% and 11%. The import's count is the
+figure's (rule 6), so the app shows the count as it is. Whether the import should stop counting
+these words twice is Mukul's decision, along with "both are right".
+
+**Still open:** two of the three decisions in 2f (which "both are right" figure is the rate,
+which spellings count as equal); `TRIAL_IDS_CONFIRMED` is now set (2i). Whether the stop list
+should be sent in pages from the server once later exports hold far more stops.
+
+## 2i. Update, 8 December 2026: chat A and chat B merged
+
+Merged on a branch of its own, `eval-merge`, in chat A's worktree: `eval-app` (2h) first, then
+`compulsory-language` (2c.1). Git merged the two without a conflict. Two commits follow the
+merge.
+
+- **The app reads tables 0.2.** It had refused them by their format, and the guard 2h built
+  would have stopped it on `not-played`. `not-played` now reads "nobody played it", with its
+  explanation. It has a lane on the tape and its own part ("nobody played them") in where a
+  language's words went, without which that breakdown would not add up and the Overview would
+  refuse. The stop panel gains a "Heard" line: its own clip, only inside a named neighbouring
+  stop's clip (counted, and marked so), or nobody. A heard language of `not-sure` reads as the
+  reviewer's doubt. The app keeps its own copy of `DONE`, since `review_contract` needs
+  `jsonschema`, which `.venv-eval` lacks; a test holds the two equal as sets. 40 tests.
+- **`TRIAL_IDS_CONFIRMED` is True:** Mukul confirmed the list on 8 December.
+
+**Rebuilt from the committed merge, not a dirty tree**, into the main checkout's
+`data/reference` (the worktree reaches it by a junction): the tables with
+`--count-unknown-as-heard`, the estimate with `--owner-trial count --claim these-lectures`, and
+`sde/`. They agree with 2c.1 number for number:
+
+| | English | Sanskrit | Bengali |
+|---|---|---|---|
+| Figure (95% interval) | 5.66% (3.34 to 9.60%) | 30.07% (24.01 to 37.65%) | 22.31% (14.81 to 33.61%) |
+| Errors over words | 1,329 / 23,473 | 531 / 1,766 | 149 / 668 |
+| Words nobody played | 138 | 36 | 20 |
+
+Listening: 9,049 own clip, 18 a neighbouring clip, 39 not played (38 counted so, one is timing
+in doubt). 313 stops lack a language, and no lecture is complete. The explorer's rows carry
+`counts_in` as a field, so its 38 `not-played` stops are there and labelled. Every lecture's
+tape builds with no timing problem. The 0.1 tables were copied aside before the rebuild, outside
+the repository.
+
+**Left:** merge `eval-merge` into `import-counts-only-what-was-heard` once the discussion chat
+has committed its own edit to sections 2c and 2g; its text and 2h's insertion meet at the end of
+2g and will be joined by hand. Then remove both worktrees, junctions first. Nothing is pushed
+without Mukul's word.
 
 ## 3. Rules that bind this work
 

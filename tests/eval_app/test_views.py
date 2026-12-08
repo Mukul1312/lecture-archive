@@ -1,0 +1,547 @@
+"""What the evaluation's pages show, worked from small hand-made tables.
+
+The strongest tests are where a page could mislead: an estimate made from other tables must be
+refused, not shown; no figure may combine languages; the marks, pairs and runs must add up to
+the tables' strict columns (rule 6); a clip that is not its stop's window must be refused, and a
+stop past the end of its tape must be reported (rule 8); no reviewer's id may reach a page (rule
+11). The strict counts below were worked by hand, not by the code under test.
+"""
+
+import hashlib
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.eval_app import views
+from scripts.word_errors import split
+
+LECTURE, QUIET = "lec", "quiet"
+
+
+def stop(serial: str, start: float, **fields) -> dict:
+    """A stop row as `scripts.eval_tables` writes it."""
+    row = {
+        "lecture": LECTURE, "stop": serial, "package_version": 2, "kind": "agreement-sample",
+        "language": "english", "heard_language": None, "counted_as": "english",
+        "start": start, "end": start + 2, "clip_start": start - 1, "clip_end": start + 3,
+        "state": "answered", "answer": "confirmed", "by_role": "reviewer",
+        "by_id": "reviewer-04", "active_seconds": 6.0, "answered_at": "2026-12-01T10:00:00Z",
+        "trial": True, "trial_answer": False, "timing_in_doubt": False, "counts_in": "lecturer",
+        "listening": "own-clip", "heard_in_clip_of": None,
+        "published": None, "elevenlabs": None, "settled": None, "words_asked": 0,
+        "words_settled": None, "el_errors": None, "el_errors_strict": None, "el_wrong": None,
+        "el_missing": None, "el_extra": None, "letters_settled": None, "el_letter_errors": None,
+        "pub_errors": None, "difference": None, "near_indic": None, "confidence_min": None,
+        "confidence_mean": None,
+    }
+    row.update(fields)
+    return row
+
+
+def unanswered(serial: str, start: float, lecture: str = LECTURE) -> dict:
+    return stop(serial, start, lecture=lecture, state="open", answer=None, by_role=None,
+                by_id=None, active_seconds=None, trial_answer=None, counts_in=None,
+                elevenlabs="one two", published="one two")
+
+
+STOPS = [
+    # Hyphen, comma and diacritics: four tokens a side, `sutras`/`sutra` and `krsna`/`krishna`
+    # differ.
+    stop("0001", 1.0, settled="Vedānta-sūtras, said Kṛṣṇa.", published="Vedānta-sūtras, said Kṛṣṇa.",
+         elevenlabs="vedanta sutra said krishna", words_settled=4, el_errors=1, el_wrong=2,
+         el_missing=0, el_extra=0, pub_errors=0),
+    # Two words written where nothing was said: the first `holy` (ties put it in front) and `is`.
+    stop("0002", 4.0, settled="the holy name", published="the holy name",
+         elevenlabs="the holy holy name is", words_settled=3, el_errors=2, el_wrong=0,
+         el_missing=0, el_extra=2, pub_errors=0),
+    # Two said words not written, in one run.
+    stop("0003", 7.0, settled="chant the holy name", published="chant the holy name",
+         elevenlabs="chant name", words_settled=4, el_errors=2, el_wrong=0, el_missing=2,
+         el_extra=0, pub_errors=0),
+    # Not the lecturer: settled empty, every ElevenLabs word extra, outside the figure.
+    stop("0004", 10.0, settled="", answer="not-lecturer", counts_in="not-lecturer",
+         elevenlabs="hello there", words_settled=0, el_errors=2, el_wrong=0, el_missing=0,
+         el_extra=2),
+    unanswered("0005", 20.0),
+    unanswered("0006", 23.0),
+    # Sanskrit, the owner's trial.
+    stop("0007", 30.0, language="unknown", heard_language="sanskrit", counted_as="sanskrit",
+         settled="kṛṣṇa caitanya", elevenlabs="krishna chaitanya", by_role="owner",
+         by_id="mukul", trial_answer=True, words_settled=2, el_errors=0, el_wrong=2,
+         el_missing=0, el_extra=0),
+    unanswered("0001", 2.0, lecture=QUIET),
+]
+
+
+def lecture_row(lecture: str, language: str, **fields) -> dict:
+    row = {"lecture": lecture, "title": "A Lecture" if lecture == LECTURE else "A Quiet One",
+           "minutes": 1.0, "language": language, "stops_total": 0, "stops_done": 0,
+           "complete": False, "words_total": 0, "words_unasked": 0, "words_heard": 0,
+           "share_heard": None, "lecturer_el_words": 0, "lecturer_el_errors": 0,
+           "lecturer_el_error_rate": None, "not_lecturer_stops": 0, "timing_in_doubt_stops": 0,
+           "stops_done_owner_trial": 0, "trial": True}
+    row.update(fields)
+    return row
+
+
+LECTURES = [
+    lecture_row(LECTURE, "english", stops_total=6, stops_done=4, words_total=20, words_heard=13,
+                share_heard=0.65, lecturer_el_words=11, lecturer_el_errors=5,
+                not_lecturer_stops=1),
+    lecture_row(LECTURE, "sanskrit", stops_total=1, stops_done=1, complete=True, words_total=2,
+                words_heard=2, share_heard=1.0, lecturer_el_words=2, lecturer_el_errors=0,
+                stops_done_owner_trial=1),
+    lecture_row(QUIET, "english", stops_total=1, words_total=2),
+]
+
+
+def figure(rate=None, low=None, high=None, errors=0, words=0, lectures=1, reason=None,
+           interval_reason=None) -> dict:
+    return {"rate": rate, "rate_reason": reason, "low": low, "high": high,
+            "interval_reason": interval_reason, "level": 0.95, "errors": errors, "words": words,
+            "lectures": lectures}
+
+
+def language(name: str, main: dict, lectures: list[dict]) -> dict:
+    # One "both are right" stop charging 2 errors: taken off, 2 fewer remain.
+    if_not = dict(main, errors=max(0, main["errors"] - 2))
+    return {
+        "language": name, "figure": main, "whole_lectures_only": main,
+        "answered_both_are_right": {"stops": 1, "stops_charging_an_error": 1, "errors": 2,
+                                    "figure_if_not_errors": if_not},
+        "pass_mark": None, "pass_mark_reason": "no pass mark has been set for this language",
+        # The parts add up to the 20 words in the lectures, as the estimator's do.
+        "words": {"in_the_lectures": 20, "in_the_figure": main["words"],
+                  "no_stop_asks_about": 18 - main["words"], "in_stops_with_nothing_settled": 2,
+                  "timing_in_doubt": 0, "no_elevenlabs_version": 0,
+                  "left_out_as_the_owners_trial": 0,
+                  "in_the_figure_from_the_owners_trial": 0, "share_in_the_figure": 0.55},
+        "outside_the_figure": {
+            "not_the_lecturer": {"stops": 1, "elevenlabs_words": 2},
+            "timing_in_doubt": {"stops": 0, "answered": 0, "words": 0, "elevenlabs_errors": 0},
+            "nothing_settled": {"stops": 2, "unanswered": 2, "answered_without_text": 0}},
+        "leaves_out": [f"{name}: what the claim leaves out"],
+        "lectures": lectures,
+    }
+
+
+def estimate_for(folder: Path) -> dict:
+    return {
+        "schema": "eval-estimate/0.1", "export": "2026-12-01T000000Z", "trial": True,
+        "tables": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                   for name in views.TABLES},
+        "rules": {"claim": "these-lectures", "owner_trial_answers": "count",
+                  "unknown_stops_counted_as_heard": True, "trial_ids_confirmed": False,
+                  "error": "the import's count", "rate": "errors over words",
+                  "interval": "the lecture is the unit", "level": 0.95,
+                  "minimum_words_for_a_rate": 100, "minimum_lectures_for_an_interval": 3},
+        "reading": {"rate": "A count, not a sample."},
+        "interval_check": [{"held": 0.93, "trials": 10}, {"held": 0.95, "trials": 10}],
+        "languages": [
+            language("english", figure(0.4545, 0.30, 0.60, errors=5, words=11),
+                     [{"lecture": LECTURE, "answered": "part", "errors": 5, "words": 11,
+                       "rate": 0.4545, "rate_without_it": None}]),
+            language("sanskrit", figure(errors=0, words=2, reason="too few words: 2 words"),
+                     [{"lecture": LECTURE, "answered": "whole", "errors": 0, "words": 2,
+                       "rate": None, "rate_without_it": None}]),
+            language("odia", figure(errors=0, words=0, lectures=0,
+                                    reason="too few words: 0 words"), []),
+        ],
+    }
+
+
+def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "stops.jsonl").write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in stops), encoding="utf-8")
+    (folder / "lectures.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in lectures), encoding="utf-8")
+    manifest = {"schema": "eval-tables/0.2", "export": "2026-12-01T000000Z", "trial": True,
+                "rows": {"stops": len(stops), "lectures": len(lectures), "languages": 2},
+                "rules": {"minimum_words_for_a_rate": 100}, "counters_disagree": 0}
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    if estimate:
+        (folder / "estimate.json").write_text(json.dumps(estimate_for(folder)), encoding="utf-8")
+
+
+def write_clips(root: Path, tape_seconds: float = 60.0, wrong_window: str | None = None) -> None:
+    folder = root / LECTURE
+    folder.mkdir(parents=True)
+    clips = []
+    for row in STOPS:
+        if row["lecture"] != LECTURE:
+            continue
+        start = row["clip_start"] + (0.5 if row["stop"] == wrong_window else 0.0)
+        clips.append({"stop": row["stop"], "file": f"{row['stop']}.flac", "start": start,
+                      "end": row["clip_end"]})
+        (folder / f"{row['stop']}.flac").write_bytes(b"fLaC")
+    (folder / "clips.json").write_text(json.dumps(
+        {"schema": "eval-clips/0.1", "source": {"seconds": tape_seconds}, "clips": clips}),
+        encoding="utf-8")
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.folder = self.root / "eval" / "2026-12-01T000000Z"
+        self.clips = self.root / "clips"
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+class Loading(Folder):
+    def test_loads_tables_and_their_estimate(self):
+        write_tables(self.folder)
+        tables = views.load(self.folder)
+        self.assertEqual(len(tables.stops), len(STOPS))
+        self.assertIsNotNone(tables.estimate)
+        self.assertIsNone(tables.no_estimate)
+
+    def test_refuses_an_estimate_made_before_the_tables_changed(self):
+        write_tables(self.folder)
+        with (self.folder / "stops.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        with self.assertRaisesRegex(views.Refused, "made from another stops.jsonl"):
+            views.load(self.folder)
+
+    def test_refuses_an_estimate_whose_lecture_counts_are_not_the_tables(self):
+        lectures = [dict(LECTURES[0], lecturer_el_errors=6), *LECTURES[1:]]
+        write_tables(self.folder, lectures=lectures)
+        with self.assertRaisesRegex(views.Refused, "5 errors in 11 words"):
+            views.load(self.folder)
+
+    def test_refuses_an_estimate_whose_word_parts_do_not_add_up(self):
+        write_tables(self.folder)
+        path = self.folder / "estimate.json"
+        estimate = json.loads(path.read_text(encoding="utf-8"))
+        estimate["languages"][0]["words"]["no_stop_asks_about"] += 1
+        path.write_text(json.dumps(estimate), encoding="utf-8")
+        with self.assertRaisesRegex(views.Refused, "add up to 21, and the lectures hold 20"):
+            views.load(self.folder)
+
+    def test_refuses_a_missing_table(self):
+        write_tables(self.folder)
+        (self.folder / "lectures.jsonl").unlink()
+        with self.assertRaisesRegex(views.Refused, "lacks lectures.jsonl"):
+            views.load(self.folder)
+
+    def test_no_estimate_is_said_on_the_overview_with_counts_and_no_rate(self):
+        write_tables(self.folder, estimate=False)
+        page = views.overview(views.load(self.folder))
+        self.assertTrue(page["no_figure"].startswith("No figure yet: the estimator has not been "
+                                                     "run"))
+        self.assertEqual(page["figures"], [])
+        english = next(row for row in page["counts"] if row["language"] == "English")
+        self.assertEqual((english["errors"], english["words"]), (5, 11))
+        self.assertNotIn("rate", english)
+
+
+class Overview(Folder):
+    def setUp(self):
+        super().setUp()
+        write_tables(self.folder)
+        self.page = views.overview(views.load(self.folder))
+
+    def test_each_language_has_its_own_figure_and_none_is_combined(self):
+        figures = {row["language"]: row for row in self.page["figures"]}
+        self.assertEqual(list(figures), ["English", "Sanskrit"])
+        self.assertEqual(figures["English"]["rate"], "45.45%")
+        self.assertEqual(figures["English"]["interval"], "30.00% to 60.00%")
+        self.assertEqual((figures["English"]["errors"], figures["English"]["words"]), (5, 11))
+        # Sanskrit always gets its card, and without a rate it says why.
+        self.assertIsNone(figures["Sanskrit"]["rate"])
+        self.assertEqual(figures["Sanskrit"]["rate_reason"], "too few words: 2 words")
+        self.assertEqual([row["language"] for row in self.page["others"]], ["Odia"])
+
+    def test_both_are_right_figure_says_what_was_taken_off_and_what_is_left(self):
+        both = self.page["figures"][0]["both_are_right"]
+        self.assertEqual((both["stops"], both["taken_off"], both["errors"]), (1, 2, 3))
+
+    def test_what_is_outside_the_claim_is_carried(self):
+        english = self.page["figures"][0]
+        self.assertEqual(english["leaves_out"], ["english: what the claim leaves out"])
+        self.assertIn("1 stops answered \"not the lecturer\" (2 ElevenLabs words)",
+                      english["outside"])
+        self.assertIn("these 2 lectures, not the archive", self.page["claim"])
+        self.assertIn("held the true rate 93.0% to 95.0%", self.page["interval_check"])
+
+    def test_trial_is_said_with_the_owners_count(self):
+        self.assertIn("TRIAL export 2026-12-01T000000Z", self.page["trial"])
+        self.assertIn("1 of the 5 counting answers are the owner's trial", self.page["trial"])
+
+
+class Marks(unittest.TestCase):
+    def test_written_words_keep_their_diacritics_and_their_marks(self):
+        found = views.marked("Vedānta-sūtras, said Kṛṣṇa.", "Vedānta-sūtra said krishna")
+        self.assertEqual([(s["text"], s["mark"]) for s in found["spans"]],
+                         [("Vedānta-sūtra", "wrong"), ("said", "correct"), ("krishna", "wrong")])
+        self.assertEqual(found["spans"][0]["detail"], "vedanta: correct, sutra: wrong")
+        self.assertEqual((found["wrong"], found["missing"], found["extra"]), (2, 0, 0))
+
+    def test_missing_words_show_as_said_with_diacritics(self):
+        found = views.marked("Kṛṣṇa said this", "said this")
+        self.assertEqual(found["spans"][0], {"text": "Kṛṣṇa", "mark": "missing",
+                                             "detail": "said, not written: krsna"})
+
+    def test_extra_and_missing_runs_sit_where_the_alignment_puts_them(self):
+        extra = views.marked("the holy name", "the holy holy name is")
+        self.assertEqual([s["mark"] for s in extra["spans"]],
+                         ["correct", "extra", "correct", "correct", "extra"])
+        missing = views.marked("chant the holy name", "chant name")
+        self.assertEqual([(s["text"], s["mark"]) for s in missing["spans"]],
+                         [("chant", "correct"), ("the holy", "missing"), ("name", "correct")])
+
+    def test_a_filler_is_shown_and_not_counted(self):
+        found = views.marked("the name", "the um name")
+        self.assertEqual([s["mark"] for s in found["spans"]], ["correct", "uncounted", "correct"])
+
+    def test_text_whose_words_do_not_map_onto_its_tokens_is_shown_folded(self):
+        # A bracketed reference is removed by the text rules across three written words.
+        found = views.marked("namo namaḥ [Cc Ādi 4.258]", "namo nama")
+        self.assertEqual(found["counted"], "written")
+        self.assertIsNone(views.written_words("namo namaḥ [Cc Ādi 4.258]"))
+        shown = views.marked("namo namaḥ", "namo namah [Cc Ādi 4.258]")
+        self.assertEqual(shown["counted"], "folded")
+        self.assertEqual([s["text"] for s in shown["spans"]], ["namo", "namah"])
+
+    def test_counts_are_the_strict_split_of_the_same_tokens(self):
+        for said, written in (("Vedānta-sūtras, said Kṛṣṇa.", "vedanta sutra said krishna"),
+                              ("chant the holy name", "the holy holy name is chant"),
+                              ("", "hello there")):
+            found = views.marked(said, written)
+            expected = split(views.tokens(said), views.tokens(written))
+            self.assertEqual((found["wrong"], found["missing"], found["extra"]),
+                             (expected["wrong"], expected["missing"], expected["extra"]))
+
+
+class AgreesWithTheTables(Folder):
+    def setUp(self):
+        super().setUp()
+        write_tables(self.folder)
+        self.tables = views.load(self.folder)
+
+    def test_strict_check_passes_on_the_hand_counted_stops(self):
+        self.assertEqual(views.check_strict(self.tables), [])
+
+    def test_strict_check_names_a_stop_whose_count_is_not_its_texts(self):
+        self.tables.by_key["lec/0003"]["el_missing"] = 1
+        self.assertEqual(views.check_strict(self.tables), ["lec/0003"])
+
+    def test_tokens_are_the_imports(self):
+        from scripts.review_import import tokens
+        for text in ("Vedānta-sūtras, said Kṛṣṇa.", "don't you see", "will be s-",
+                     "namo namaḥ [Cc Ādi 4.258]"):
+            self.assertEqual(views.tokens(text), tokens(text.split())[0])
+
+    def test_done_states_are_the_tables(self):
+        from scripts.eval_tables import DONE
+        self.assertEqual(set(views.DONE), set(DONE))
+
+    def test_pairs_add_up_to_the_wrong_column_of_the_lecturers_stops(self):
+        found = views.confused_pairs(self.tables, "english")
+        self.assertEqual(found["stops"], 3)        # 0004 is not the lecturer's; 0005-6 unsettled
+        self.assertEqual(found["pairs"], found["el_wrong"])
+        self.assertEqual(found["pairs"], 2)
+        self.assertEqual({(r["said"], r["written"]) for r in found["rows"]},
+                         {("sutras", "sutra"), ("krsna", "krishna")})
+        sanskrit = views.confused_pairs(self.tables, "sanskrit")
+        self.assertEqual(sanskrit["owner_trial"], 1)
+        # The scorer forgives only a said word written with diacritics: `kṛṣṇa` has them,
+        # `caitanya` as settled here has none, although `chaitanya` would be recognised.
+        accepts = {(r["said"], r["written"]): r["reader_accepts"] for r in sanskrit["rows"]}
+        self.assertEqual(accepts, {("krsna", "krishna"): "yes", ("caitanya", "chaitanya"): ""})
+
+    def test_runs_add_up_to_the_extra_and_missing_columns(self):
+        found = views.runs(self.tables, "english")
+        self.assertEqual((found["invented_words"], found["missing_words"]),
+                         (found["el_extra"], found["el_missing"]))
+        self.assertEqual((found["invented_words"], found["missing_words"]), (2, 2))
+        self.assertEqual([(r["words"], r["length"]) for r in found["missing"]], [("the holy", 2)])
+        self.assertEqual(sorted(r["words"] for r in found["invented"]), ["holy", "is"])
+
+
+class Pages(Folder):
+    def setUp(self):
+        super().setUp()
+        write_tables(self.folder)
+        self.tables = views.load(self.folder)
+
+    def test_no_reviewer_id_reaches_a_page(self):
+        shown = json.dumps([views.stop_rows(self.tables),
+                            [views.stop_detail(self.tables, key) for key in self.tables.by_key],
+                            views.lecture_table(self.tables), views.overview(self.tables)],
+                           ensure_ascii=False)
+        self.assertNotIn("reviewer-04", shown)
+        self.assertNotIn("mukul", shown)
+        self.assertNotIn("by_id", shown)
+
+    def test_owners_trial_is_marked_on_its_stop(self):
+        rows = {row["id"]: row for row in views.stop_rows(self.tables)}
+        self.assertEqual(rows["lec/0007"]["answer_from"], "owner's trial")
+        self.assertEqual(rows["lec/0001"]["answer_from"], "team")
+        self.assertEqual(rows["lec/0005"]["answer_from"], "")
+
+    def test_stops_filter_by_language_and_where_they_count(self):
+        self.assertEqual([r["stop"] for r in views.stop_rows(self.tables, language="sanskrit")],
+                         ["0007"])
+        self.assertEqual([r["id"] for r in views.stop_rows(self.tables, counts_in="nothing")],
+                         ["lec/0005", "lec/0006", "quiet/0001"])
+        self.assertEqual([r["id"] for r in views.stop_rows(self.tables, answer="not-lecturer")],
+                         ["lec/0004"])
+        self.assertEqual(len(views.stop_rows(self.tables, answer="none")), 3)
+        self.assertEqual([r["stop"] for r in views.stop_rows(self.tables, language="english",
+                                                             with_errors=True)],
+                         ["0001", "0002", "0003", "0004"])
+
+    def test_where_each_languages_words_went_adds_up_to_its_whole(self):
+        english = self.tables.estimate["languages"][0]
+        parts = views.coverage(english["words"], "english")
+        self.assertEqual([(p["label"], p["words"]) for p in parts],
+                         [("in the figure", 11), ("no stop asks about them", 7),
+                          ("in stops nobody has settled", 2)])
+        self.assertAlmostEqual(sum(p["share"] for p in parts), 1.0)
+
+    def test_words_nobody_played_are_a_part_of_their_own(self):
+        parts = views.coverage({"in_the_lectures": 10, "in_the_figure": 6, "not_played": 4})
+        self.assertEqual([(p["label"], p["words"]) for p in parts],
+                         [("in the figure", 6), ("nobody played them", 4)])
+
+    def test_lecture_matrix_sums_stops_over_languages(self):
+        row = next(r for r in views.lecture_matrix(self.tables) if r["lecture"] == LECTURE)
+        self.assertEqual((row["done"], row["total"], row["owner_share"]), (5, 7, 0.2))
+        self.assertEqual(row["cells"]["english"]["rate_text"], "under 100 words")
+        self.assertIsNone(row["cells"]["bengali"])
+        quiet = next(r for r in views.lecture_matrix(self.tables) if r["lecture"] == QUIET)
+        self.assertEqual(quiet["cells"]["english"]["rate_text"], "no answers yet")
+
+    def test_short_names_are_the_reviews_own(self):
+        self.assertEqual(views.short_name("cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar"),
+                         "Cc. Ādi 3.19-21")
+        self.assertEqual(views.short_name("cc-adi-lila-9-46-a-true-attitude"), "Cc. Ādi 9.46")
+        self.assertEqual(views.short_name("bg-3-37-the-duty-of-a-human-being-brisbane"),
+                         "BG 3.37")
+        self.assertEqual(views.short_name("sb-8-9-26-x"), "SB 8.9.26")
+        self.assertEqual(views.short_name("evening-darshan-about-bhubaneswar-temple"),
+                         "Evening darshan")
+
+    def test_lecture_without_answers_says_so_and_small_counts_get_no_rate(self):
+        rows = {(r["lecture"], r["language"]): r for r in views.lecture_table(self.tables)}
+        self.assertEqual(rows[("A Quiet One", "English")]["rate"], "No answers yet")
+        self.assertEqual(rows[("A Lecture", "English")]["rate"],
+                         "no rate: 11 words, a rate needs 100")
+        self.assertEqual(rows[("A Lecture", "English")]["answered"], "part")
+
+    def test_stop_detail_marks_against_what_was_said(self):
+        detail = views.stop_detail(self.tables, "lec/0003")
+        lines = {line["source"]: line for line in detail["lines"]}
+        self.assertEqual([s["mark"] for s in lines["ElevenLabs"]["spans"]],
+                         ["correct", "missing", "correct"])
+        self.assertIsNone(detail["note"])
+        unsettled = views.stop_detail(self.tables, "lec/0005")
+        self.assertIn("Nothing is settled", unsettled["note"])
+        self.assertEqual({s["mark"] for line in unsettled["lines"] for s in line["spans"]},
+                         {"plain"})
+
+
+class Explanations(Folder):
+    """Every label and code on the pages can explain itself, and a new code cannot slip in."""
+
+    def test_every_code_the_review_contract_allows_is_explained(self):
+        from scripts.review_contract import FITS
+        codes = (set(FITS) | set().union(*FITS.values())
+                 | {"open", "answered", "checked", "needs-decision", "settled"}
+                 | {"reviewer", "supervisor", "owner"} | set(views.COUNTS_IN.values())
+                 | {"unanswered", "nobody", "team", "owner's trial"})
+        self.assertEqual(sorted(codes - set(views.CODE_HELP)), [])
+
+    def test_a_stop_nobody_played_or_heard_in_a_neighbours_clip_says_so(self):
+        write_tables(self.folder, stops=[
+            *STOPS, stop("0008", 40.0, counts_in="not-played", listening="not-played"),
+            stop("0009", 41.0, listening="neighbouring-clip", heard_in_clip_of="0008",
+                 heard_language="not-sure")])
+        tables = views.load(self.folder)
+
+        def facts(serial):
+            return {fact["label"]: fact
+                    for fact in views.stop_detail(tables, f"{LECTURE}/{serial}")["facts"]}
+
+        silent, near = facts("0008"), facts("0009")
+        self.assertEqual(silent["Counts in"]["value"], "nobody played it")
+        self.assertTrue(silent["Counts in"]["value_help"])
+        self.assertIn("no answer shows its audio was played", silent["Heard"]["value"])
+        self.assertIn("stop 0008's clip", near["Heard"]["value"])
+        self.assertIn("heard as not sure which", near["Language"]["value"])
+
+    def test_tables_holding_a_code_nobody_explained_are_refused(self):
+        write_tables(self.folder, stops=[*STOPS, stop("0008", 40.0, answer="shrugged")])
+        with self.assertRaisesRegex(views.Refused, "shrugged.*CODE_HELP"):
+            views.load(self.folder)
+
+    def test_the_stop_panel_explains_every_label_and_every_code(self):
+        write_tables(self.folder)
+        tables = views.load(self.folder)
+        for row in STOPS:
+            detail = views.stop_detail(tables, f"{row['lecture']}/{row['stop']}")
+            self.assertTrue(all(fact["help"] for fact in detail["facts"]))
+            coded = {fact["label"]: fact["value_help"] for fact in detail["facts"]
+                     if fact["label"] in ("Kind", "State", "Answer", "Answered by", "Counts in")}
+            self.assertEqual(len(coded), 5)
+            self.assertTrue(all(coded.values()))
+            self.assertTrue(all(chip["help"] for chip in detail["chips"]))
+            self.assertTrue(all(line["help"] for line in detail["lines"]))
+
+    def test_every_stop_column_is_a_field_of_the_stop_rows(self):
+        write_tables(self.folder)
+        row = views.stop_rows(views.load(self.folder))[0]
+        self.assertEqual([field for field, _, _ in views.STOP_COLUMNS if field not in row], [])
+
+
+class Clock(unittest.TestCase):
+    def test_a_stop_under_a_second_long_does_not_read_as_no_time(self):
+        self.assertEqual(views.clock(0.62), "0:00")
+        self.assertEqual(views.clock(0.2, tenths=True), "0:00.2")
+        self.assertEqual(views.clock(0.62, tenths=True), "0:00.6")
+        self.assertEqual(views.clock(59.96, tenths=True), "1:00.0")
+
+
+class Timing(Folder):
+    def setUp(self):
+        super().setUp()
+        write_tables(self.folder)
+        self.tables = views.load(self.folder)
+
+    def test_clip_is_served_only_when_its_window_is_the_stops(self):
+        write_clips(self.clips, wrong_window="0002")
+        self.assertEqual(views.clip(self.tables, LECTURE, "0001", clips=self.clips),
+                         self.clips / LECTURE / "0001.flac")
+        with self.assertRaisesRegex(views.Refused, "the stop's window is 3.0 to 7.0"):
+            views.clip(self.tables, LECTURE, "0002", clips=self.clips)
+        with self.assertRaisesRegex(views.Refused, "no stop 0099"):
+            views.clip(self.tables, LECTURE, "0099", clips=self.clips)
+        with self.assertRaisesRegex(views.Refused, "has no clips.json"):
+            views.clip(self.tables, QUIET, "0001", clips=self.clips)
+
+    def test_tape_shows_unanswered_stretches_as_gaps_and_its_coverage(self):
+        write_clips(self.clips)
+        found = views.tape(self.tables, LECTURE, clips=self.clips)
+        self.assertEqual(found["minutes"], 1.0)
+        self.assertEqual([gap["stops"] for gap in found["gaps"]], [2])
+        self.assertEqual(found["gaps"][0]["text"], "0:20 to 0:25: 2 stops unanswered")
+        # Settled stops: five of two seconds; with the two unanswered, seven.
+        self.assertEqual((found["settled_share"], found["asked_share"]), ("16.7%", "23.3%"))
+        self.assertEqual(found["problems"], [])
+        self.assertEqual([p["minute"] for p in found["points"]],
+                         sorted(p["minute"] for p in found["points"]))
+
+    def test_a_stop_past_the_end_of_its_tape_is_reported(self):
+        write_clips(self.clips, tape_seconds=31.0)
+        found = views.tape(self.tables, LECTURE, clips=self.clips)
+        self.assertEqual(found["problems"],
+                         ["stop 0007 runs 0:30 to 0:32, past the end of the tape at 0:31"])
+
+
+if __name__ == "__main__":
+    unittest.main()

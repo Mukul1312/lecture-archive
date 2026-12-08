@@ -11,7 +11,7 @@ An export folder holds, for each published package, every answer record so far
 **Only the app decides which answer counts** (agreed 29 October 2026). So the import checks the
 pair and applies the list as it stands; it never works the list out again. Before anything is
 counted, the pair must belong to the package it names: the package's bytes, the answers file's
-hash and record count, every record against its stop (A1-A9), and the list itself (C1-C3). A pair
+hash and record count, every record against its stop (A1-A10), and the list itself (C1-C3). A pair
 that fails is refused, because it would apply answers to the wrong words.
 
 **Answers carry over.** A republished package keeps every earlier stop under its id, so the app's
@@ -34,6 +34,11 @@ per language, beside the stops. Stops are grouped by the language the package ga
 under `mixed` and never inside its label's figures, and it is kept as a test case for splitting
 passages where the language changes.
 
+**A language on every `unknown` stop** (answers 1.2, Mukul, 8 December 2026). On a stop labelled
+`unknown` the answer that counts names the language heard, or says `not-sure`; without either the
+stop is incomplete (rule D1), and the summary counts such stops. `not-sure` corrects nothing: it
+is counted on its own, never as a correction, and the stop stays under `unknown`.
+
 **The published transcript is deliberately edited** (Mukul, 30 October 2026): its English grammar
 was tidied where the lecturer's was irregular. So a "published" error here is a distance from what
 was said, not a mistake, and these figures measure verbatim fidelity, not correctness.
@@ -53,9 +58,9 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.review_contract import (APPLIED, accepted_rules, answer_rules, read_items,
-                                     refuse_unknown_version, republish_rules, results_rules,
-                                     schema_errors)
+from scripts.review_contract import (APPLIED, accepted_rules, answer_rules, language_missing,
+                                     read_items, refuse_unknown_version, republish_rules,
+                                     results_rules, schema_errors)
 from scripts.review_package import OUT, PRODUCER_FILES, REPO, git
 from scripts.transcript_accuracy import folded_with_marks, normalise, score
 
@@ -197,7 +202,7 @@ def import_lecture(answers_path: Path, accepted_path: Path, package_path: Path, 
             tally["both_wrong"] += record["answer"]["kind"] == "typed-fix"
             tally["words"] += n
             tally["word_errors"] += max(errors.values())
-        if "spoken_language" in record:
+        if "spoken_language" in record and record["spoken_language"] != "not-sure":
             key = (stop["language"], record["spoken_language"])
             corrections[key] = corrections.get(key, 0) + 1
         if heard_mixed:
@@ -263,10 +268,17 @@ def import_lecture(answers_path: Path, accepted_path: Path, package_path: Path, 
     if errors or broken:
         raise ValueError(f"the results fail their own checks: {errors[:3]} "
                          f"{[b.message for b in broken]}")
+    # Rule D1, over every answer that counts, whether or not it settles text.
+    counting = [(stops[entry["stop"]], by_id[entry["record"]]) for entry in accepted["stops"]
+                if entry["record"]]
     # The agreement words stay out of the results file until its format has a place for them.
     summary = {"trial": trial, "records": len(records), "applied": len(applied),
                "stops": len(package["stops"]), "corrections": corrections, "mixed": mixed,
-               "agreement": agreement}
+               "agreement": agreement,
+               "not_sure": sum(1 for _, record in counting
+                               if record.get("spoken_language") == "not-sure"),
+               "language_missing": sum(1 for stop, record in counting
+                                       if language_missing(stop, record))}
     return results, summary
 
 
@@ -329,6 +341,11 @@ def main(argv: list[str] | None = None) -> int:
                   f"{tally['words']} words, {tally['word_errors']} both got wrong")
         for (labelled, heard), n in sorted(summary["corrections"].items()):
             print(f"  language corrected {labelled} -> {heard}: {n} stops")
+        if summary["not_sure"]:
+            print(f"  not sure of the language: {summary['not_sure']} stops, left under unknown")
+        if summary["language_missing"]:
+            print(f"  {summary['language_missing']} stops labelled unknown are answered without a "
+                  "language, so they are not complete (rule D1)")
         if summary["mixed"]:
             cases = target.with_name(f"{lecture}.mixed.json")
             cases.write_bytes((json.dumps(summary["mixed"], ensure_ascii=False, indent=1) + "\n")

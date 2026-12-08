@@ -21,7 +21,9 @@ because a sampled piece stands for pieces nobody was asked and the tables do not
 stop's chance.
 
 **What stays outside, as counts.** Stops answered "not the lecturer"; stops whose timing is in
-doubt; words no stop asks about; stops where nothing is settled. None is counted as right.
+doubt; stops with no record that their audio was played (`counts_in` `not-played`, Mukul,
+8 December 2026); words no stop asks about; stops where nothing is settled. None is counted as
+right. A `counts_in` this estimator does not know is refused, never taken as the lecturer's.
 
 **A lecture answered in part** counts for the words a person heard in it and no more. It is not
 scaled up to its full length: the answered stops are the first part of the tape, or the tape
@@ -87,7 +89,8 @@ NO_RATE = {
     "mixed": "a stop heard as mixed holds more than one language, and no figure combines "
              "languages",
     "unknown": "these stops are labelled unknown and their reviewer named no language, or "
-               "nobody has answered them; they belong to no language's figure",
+               "was not sure of it, or nobody has answered them; they belong to no language's "
+               "figure",
 }
 NO_ARCHIVE = ("these lectures were not drawn at random from the archive, so they give no figure "
               "for the archive; that needs lectures chosen by a random draw")
@@ -353,6 +356,13 @@ def leaves_out(name: str, words: dict, outside: dict, part: list[dict], owner_tr
         said.append(
             f"{plural(doubt['stops'], 'stop')} ({plural(doubt['words'], 'word')} heard) may have "
             "played other words than they asked about, so their answers are left out.")
+    unheard = outside["not_played"]
+    if unheard["stops"]:
+        said.append(
+            f"{plural(unheard['stops'], 'stop')} ({plural(unheard['words'], 'word')} settled) "
+            "have no record that their audio was played: nothing played on their own screen in "
+            "any answer, and they lie in no clip of the stop answered just before that played "
+            "far enough to reach them. They are left out, to go back to the same reviewer.")
     if words["no_elevenlabs_version"]:
         said.append(f"{plural(words['no_elevenlabs_version'], 'word')} were heard in stops that "
                     "show no ElevenLabs version, so ElevenLabs is not compared there.")
@@ -401,11 +411,12 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
         lectures, units, whole_units, accepted_units, part = [], [], [], [], []
         both = {"stops": 0, "stops_charging_an_error": 0, "errors": 0}
         words = dict.fromkeys(("in_the_lectures", "in_the_figure", "in_the_figure_from_the_owners_trial",
-                               "no_elevenlabs_version", "timing_in_doubt",
+                               "no_elevenlabs_version", "timing_in_doubt", "not_played",
                                "in_stops_with_nothing_settled", "left_out_as_the_owners_trial",
                                "no_stop_asks_about"), 0)
         elsewhere = {"stops": 0, "elevenlabs_words": 0}
         doubt = {"stops": 0, "answered": 0, "words": 0, "elevenlabs_errors": 0}
+        unheard = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
         nothing = {"stops": 0, "unanswered": 0, "answered_without_text": 0}
         for row in rows:
             mine = [stop for stop in by_lecture.get(row["lecture"], [])
@@ -426,9 +437,18 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                     doubt["answered"] += 1
                     doubt["words"] += settled
                     doubt["elevenlabs_errors"] += stop["el_errors"] or 0
+                elif stop["counts_in"] == "not-played":
+                    words["not_played"] += settled
+                    unheard["stops"] += 1
+                    unheard["words"] += settled
+                    unheard["elevenlabs_errors"] += stop["el_errors"] or 0
                 elif stop["counts_in"] == "not-lecturer":
                     elsewhere["stops"] += 1
                     elsewhere["elevenlabs_words"] += stop["el_errors"] or 0
+                elif stop["counts_in"] != "lecturer":
+                    raise ValueError(f"refused - {stop['lecture']} stop {stop['stop']} counts in "
+                                     f"{stop['counts_in']!r}, which this estimator does not know; "
+                                     "it is never taken as the lecturer's")
                 elif stop["el_errors"] is None:
                     words["no_elevenlabs_version"] += settled
                 else:
@@ -480,7 +500,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             row["rate_without_it"] = (round((figure["errors"] - row["errors"]) / rest, 4)
                                       if figure["rate"] is not None and rest >= MIN_WORDS else None)
         outside = {"not_the_lecturer": elsewhere, "timing_in_doubt": doubt,
-                   "nothing_settled": nothing}
+                   "not_played": unheard, "nothing_settled": nothing}
         entries.append({
             "language": name, "figure": figure, "whole_lectures_only": whole_only,
             "answered_both_are_right": {**both, "figure_if_not_errors": if_accepted},
