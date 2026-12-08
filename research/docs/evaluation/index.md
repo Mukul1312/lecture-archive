@@ -116,7 +116,9 @@ Ordered so that each step is small and needs the least of anyone's time.
    view. What the evaluation dashboard should be built on is decided in
    [a separate page](dashboard-options-2026-11-29.md): our own results layer and a local app,
    borrowing from existing tools and adopting none. Two of those tools are fed as second
-   viewers. The build plan is `docs/plan-evaluation-dashboard-2026-11-29.md`.
+   viewers. The build plan is `docs/plan-evaluation-dashboard-2026-11-29.md`. On 8 December
+   MeetEval's viewer was seen working and judged the wrong fit for a whole-lecture view; a
+   page of our own is proposed instead ([the page](lecture-view-2026-12-08.md)).
 2. **Make the two instruments agree.** Charge extra words to a language in the bake-off
    scorer, and report a minimum-edit-distance rate beside the current one. Code and tests in
    this repository only.
@@ -176,3 +178,7 @@ Ordered so that each step is small and needs the least of anyone's time.
 - [Which AWS services could serve this evaluation](aws-services-2026-12-07.md): added
   7 December 2026. Eight services read at AWS's own pages; none can be the evaluation. Its
   [link list](link-audit-aws-2026-12-07.md) has 123 links, 52 of them opened.
+- [A whole-lecture view: MeetEval or our own page](lecture-view-2026-12-08.md): added
+  8 December 2026. What one stop measures, errors that exist only between stops, MeetEval seen
+  working in Chrome, and the Lecture page proposed instead. Its
+  [link list](link-audit-lecture-view-2026-12-08.md) has 7 links, all opened.

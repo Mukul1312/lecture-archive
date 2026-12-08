@@ -84,6 +84,12 @@ it shows a whole long recording's errors along the tape, in one shareable file. 
 for "runs of missing words" and "invented words per minute". It is a view of one lecture, not a
 dashboard, and it needs a compiler to install on Windows.
 
+*Update, 8 December 2026:* its examples were opened and used in Chrome. As a whole-lecture view
+for this archive it is the wrong fit: it re-matches words itself, counts any word without a
+reference as an error, and shows one word per box and one system per page. A Lecture page of
+our own is proposed instead, borrowing three of its ideas. See
+[A whole-lecture view](lecture-view-2026-12-08.md).
+
 ## What to build
 
 **Layer 1: the results.** One command turns an export into tables, with tests, and writes them

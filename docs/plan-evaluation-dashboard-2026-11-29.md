@@ -873,6 +873,45 @@ checkout's linked data counted before and after (unchanged). Chat B's folder is 
 held open by a process, and can be deleted once that is closed. The app now runs from the main
 checkout. Pushed at Mukul's word.
 
+## 2j. Update, 8 December 2026: a whole-lecture view, and MeetEval seen working (chat A)
+
+Mukul asked four things while using the app. The full write-up, with every table, is the
+research page `research/docs/evaluation/lecture-view-2026-12-08.md`. In short:
+
+- **A stop measures only its bold words.** Stop 0083 of the Arrival address settles one word,
+  "disheartened". The sentence around it is settled by seven neighbouring stops. The stop panel
+  says neither, and drops the context the reviewer saw.
+- **Some errors exist only between stops.** At 4:41 of the same lecture, stops 0080, 0081 and
+  0221 count "you have" twice: ElevenLabs is charged 2 words it wrote, and the published text 5
+  where 2 is fair. This is a second case of the double count found in 2h. Its fix is in the
+  tables and stays Mukul's decision.
+- **The panel's "Its neighbours on the tape" list does not work** as a view of the lecture: one
+  row per stop, ElevenLabs's words only, no answers, and its rows open nothing.
+- **MeetEval's viewer was seen working in Chrome**, on its own examples, and its source and
+  `setup.py` were read. It is the wrong fit for a lecture view: it re-matches words itself,
+  counts any word with no reference beside it as an error, and shows one word per box and one
+  system per page. Installing it needs a C++20 compiler on Windows. Section 7 stands as
+  written, but its viewer is no longer the planned whole-lecture view.
+
+**Proposed instead: a Lecture page of our own.** The Tape page grows into it: the tape becomes a
+strip at the top with a draggable selection, and below it the lecture runs as text. The text is
+what was said, each stop's words outlined, one system's errors marked by a switch, words never
+asked in grey, overlapping stops outlined in red. Clicking a word opens the stop panel. Three
+ideas come from MeetEval (MIT): the selection strip, the view held in the page address, and lines
+joining words where the order differs. The stop panel's own fix is to show the bold words in
+their context and say which stops settle the words around them.
+
+Mukul agreed with this reading on 8 December and asked for it to be written down first.
+**Nothing is built.** Decisions for him, as listed in the research page:
+
+1. our own Lecture page rather than MeetEval (to confirm);
+2. whether the Tape page grows into it, or it gets a button of its own;
+3. what was said as the running text, with a switch for whose errors are marked;
+4. never-asked words shown in grey;
+5. the stop panel shows the bold words in context, and the neighbours list goes;
+6. whether to still see MeetEval with our data, and how;
+7. the double count itself, open from 2h.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
@@ -1088,6 +1127,9 @@ segment's stop is in the stop table with the same words.
 and try in this order: the project's in-browser notebook at <https://fgnt.github.io/meeteval_viz/>
 after checking that it sends nothing out; the Linux subsystem; otherwise draw the tape view in
 our own Errors page (slice 7).
+
+**8 December 2026:** the viewer was seen working on its own examples and is the wrong fit for a
+lecture view. A Lecture page of our own is proposed instead. See 2j.
 
 ## 8. Our own app: `scripts/eval_app/`
 
