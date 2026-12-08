@@ -17,6 +17,7 @@ from pathlib import Path
 
 from scripts.eval_tables import build, code_sha256, confidence, near_indic, serialise, write
 from scripts.review_import import import_lecture, tokens
+from scripts.word_errors import split
 
 EXAMPLES = Path("contracts/review/examples/valid")
 LECTURE = "bg-3-37-the-duty-of-a-human-being-brisbane"
@@ -387,6 +388,75 @@ class LanguageTableTests(TableTests):
         for entry in by_language.values():
             self.assertEqual((entry["figure"], entry["reason"]), (None, "estimator not built"))
             self.assertFalse([key for key in entry if "rate" in key or "accuracy" in key])
+
+
+REACHING = {"kind": "typed-fix",
+            "typed_text": "Not you'll live for only eating. This is śreya, lābho"}
+
+
+class ReachTests(TableTests):
+    """A typed fix that holds words beyond its own stop (Mukul, 8 December 2026, plan 2j,
+    decision 7), in the rows every screen reads.
+
+    #0088 asks about "Not you'll live for only eating."; next come "This is", which no stop asks
+    about, and #0089's "śreya, lābho …", of which #0089 settles the printed "lābho jīveta yāvatā".
+    The stored texts are the ones counted, so a screen working from them gets the row's counts.
+    """
+
+    def reaching(self):
+        return self.tables("reaching", edit_answers=on_record("2e9c55dd", answer=REACHING))
+
+    def test_the_word_another_stop_settles_is_left_to_it_and_said_so(self):
+        row = self.stop(self.reaching(), "0088")
+        self.assertEqual(row["settled"], "Not you'll live for only eating. This is śreya,")
+        self.assertEqual([(r["at"], r["word"], r["side"], r["settled_by"]) for r in row["reached"]],
+                         [(6, "This", "after", []), (7, "is", "after", []),
+                          (8, "śreya,", "after", []), (9, "lābho", "after", ["0089"])])
+        self.assertEqual(row["reached"][3]["published"],
+                         {"text": "lābho", "stops": ["0089"], "transcript": 47,
+                          "start": 1221.43, "end": 1221.771})
+
+    def test_each_text_is_counted_with_its_words_beside_the_stop(self):
+        row = self.stop(self.reaching(), "0088")
+        # The published text wrote "This is śreya," just outside #0088; ElevenLabs wrote "No.
+        # This shreya." there, so it has no word beside the stop for any of them.
+        self.assertEqual(row["published"], "Not you'll live for only eating. This is śreya,")
+        self.assertEqual(row["elevenlabs"], "Not we'll live for only eating.")
+        self.assertEqual((row["words_settled"], row["words_asked"], row["el_errors"],
+                          row["pub_errors"]), (10, 10, 4, 0))
+        self.assertEqual((row["el_wrong"], row["el_missing"], row["el_extra"]), (1, 3, 0))
+
+    def test_the_stored_texts_give_back_the_row_s_strict_split(self):
+        # The app marks every word from these texts and refuses to start if they disagree.
+        for row in self.reaching()["stops"]:
+            if row["settled"] is not None and row["elevenlabs"] is not None:
+                three = split(tokens(row["settled"].split())[0],
+                              tokens(row["elevenlabs"].split())[0])
+                self.assertEqual((three["wrong"], three["missing"], three["extra"]),
+                                 (row["el_wrong"], row["el_missing"], row["el_extra"]), row["stop"])
+
+    def test_the_lecture_row_is_still_the_import_s_own(self):
+        export, packages = example_export(self.folder / "both",
+                                          edit_answers=on_record("2e9c55dd", answer=REACHING))
+        tables = build(export, packages, revision=REVISION, now=NOW)
+        results, _ = import_lecture(export / f"{LECTURE}.jsonl",
+                                    export / f"{LECTURE}.accepted.json",
+                                    packages / LECTURE / "v1.json", revision=REVISION)
+        english = next(e for e in results["languages"] if e["language"] == "english")
+        row = self.lecture(tables, "english")
+        self.assertEqual((row["words_heard"], row["el_errors"], row["pub_errors"]),
+                         (english["reference_words"],
+                          *[next(s["errors"] for s in english["sources"] if s["source"] == source)
+                            for source in ("elevenlabs", "published")]))
+        self.assertEqual((row["words_heard"], row["el_errors"], row["pub_errors"]), (24, 12, 0))
+
+    def test_a_stop_that_reaches_nothing_says_so_and_one_with_nothing_settled_says_nothing(self):
+        tables = self.tables()
+        self.assertEqual(self.stop(tables, "0088")["reached"], [])
+        self.assertIsNone(self.stop(tables, "0176")["reached"])       # waiting for a decision
+
+    def test_the_tables_name_the_format_that_counts_this_way(self):
+        self.assertEqual(self.tables()["manifest"]["schema"], "eval-tables/0.3")
 
 
 class ManifestTests(TableTests):

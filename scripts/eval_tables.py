@@ -34,6 +34,24 @@ the cheapest alignment (`scripts.word_errors`). The scorer's alignment is not th
 the two strict counts can differ; the manifest's `counters_disagree` is the number of stops where
 they do. `el_letter_errors` counts folded letters: a diacritic dropped is not an error there.
 
+**Words a settled text holds beyond its stop's own** (tables 0.3; Mukul, 8 December 2026, the
+plan's section 2j, decision 7) are counted as the import counts them (`review_import.counted_stop`,
+`scripts.reaching_words`): one another stop settles is left to that stop, and one no other stop
+settles stays here with each text's own word for it beside that text's words. So the three texts
+a row stores are the ones counted, and every count on the row comes from them:
+
+- `settled`: the answer's words, less any that another stop settles.
+- `elevenlabs`, `published`: each version's own words, with that text's word for each reached word
+  kept here beside them.
+- `reached`: each word beyond the stop's own, in order: its place among the answer's words (`at`),
+  the `side` of the stop it lies on, the stops that settle it (`settled_by`, empty when it is kept
+  here), and the word it stands for in each text (`elevenlabs`, `published`: its text, the stops
+  holding it, its index in the package transcript and its times, or null). The answer's own text
+  is `settled` with the words another stop settles put back at their `at`. An empty list when
+  nothing reaches, null when nothing is settled.
+
+`difference` and `confidence_*` describe the stop's own words, whatever its answer reaches.
+
 **Which language a stop counts under** (`counted_as`) is the import's rule: the package's label,
 or `mixed` when the answer that counts heard it as mixed. Where only ElevenLabs has words the
 package cannot name a language and labels the stop `unknown`. `--count-unknown-as-heard` counts
@@ -85,13 +103,14 @@ from pathlib import Path
 
 from scripts.review_contract import APPLIED, DONE, language_missing, read_items, stop_complete
 from scripts.review_findings import classify
-from scripts.review_import import (EXPORTS, LANGUAGES, MIN_WORDS, checked_words, import_lecture,
-                                   is_trial, tokens, version_errors)
+from scripts.reaching_words import Reached
+from scripts.review_import import (EXPORTS, LANGUAGES, MIN_WORDS, counted_stop, import_lecture,
+                                   is_trial, reached_words, tokens, version_errors)
 from scripts.review_package import OUT as PACKAGES, REPO, git
 from scripts.transcript_accuracy import score
 from scripts.word_errors import letter_errors, rate, split
 
-FORMAT = "eval-tables/0.2"
+FORMAT = "eval-tables/0.3"
 EVAL = REPO / "data/reference/review/eval"
 HOSTED = REPO / "data/reference/analysis/hosted/elevenlabs"
 TIMING_IN_DOUBT = REPO / "data/reference/review/timing-in-doubt-2026-12-07.tsv"
@@ -102,7 +121,7 @@ INDIC = ("sanskrit", "bengali")
 # The code that decides what the tables say. A table is traced to these files by their bytes.
 CODE_FILES = ("scripts/eval_tables.py", "scripts/word_errors.py", "scripts/review_import.py",
               "scripts/review_contract.py", "scripts/review_findings.py",
-              "scripts/transcript_accuracy.py")
+              "scripts/transcript_accuracy.py", "scripts/reaching_words.py")
 
 
 def sha256(path: Path) -> str:
@@ -269,18 +288,22 @@ def language_given(chain: list[dict]) -> tuple[int | None, bool | None]:
 def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, version: int,
              trial: bool, in_doubt: bool, distance, hosted: dict | None,
              unknown_as_heard: bool, chain: list[dict] | None = None,
-             heard_how: tuple[str, str | None] | None = None) -> dict:
+             heard_how: tuple[str, str | None] | None = None,
+             reached: list[Reached] | None = None) -> dict:
     """One stop: what it asked, what was answered, and what each text got wrong.
 
     `chain` is the answer that counts and the answers it replaced, oldest first, and `heard_how`
-    what `listening` says of it; both are None when no answer counts.
+    what `listening` says of it; both are None when no answer counts. `reached` is the answer's
+    words beyond the stop's own (`review_import.reached_words`).
     """
     versions = {v["source"]: v["words"] for v in stop["versions"]}
-    words = {source: [w["text"] for w in listed] for source, listed in versions.items()}
+    own = {source: [w["text"] for w in listed] for source, listed in versions.items()}
     kind = record.get("answer", {}).get("kind") if record else None
     applied = kind in APPLIED
     heard = record.get("spoken_language") if record else None
-    settled = checked_words(stop, record["answer"]) if applied else None
+    reached = reached or []
+    settled, words = (counted_stop(stop, record["answer"], reached) if applied
+                      else (None, own))
 
     counts = dict.fromkeys(("words_settled", "el_errors", "el_errors_strict", "el_wrong",
                             "el_missing", "el_extra", "letters_settled", "el_letter_errors",
@@ -289,7 +312,7 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
     counted_as = counted_language(stop["language"], heard if applied else None, unknown_as_heard)
     if settled is None:
         # No text is settled, so the stop counts toward the lecture's total and nothing else.
-        words_asked = max(len(tokens(text)[0]) for text in words.values())
+        words_asked = max(len(tokens(text)[0]) for text in own.values())
         counts_in = None
     else:
         reference, marks = tokens(settled)
@@ -340,8 +363,9 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
         "timing_in_doubt": in_doubt, "counts_in": counts_in,
         "published": text("published"), "elevenlabs": text("elevenlabs"),
         "settled": None if settled is None else " ".join(settled),
+        "reached": None if settled is None else [r.as_row() for r in reached],
         "words_asked": words_asked, **counts,
-        "difference": (classify(words.get("published", []), words.get("elevenlabs", []))[1]
+        "difference": (classify(own.get("published", []), own.get("elevenlabs", []))[1]
                        if stop["kind"] == "word-disagreement" else None),
         "near_indic": distance(stop),
         "confidence_min": low, "confidence_mean": mean,
@@ -597,6 +621,11 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
         by_id = {record["id"]: record for record in records}
         before = answered_before(records)
         distance = indic_index(package["transcript"]["words"])
+        # The import's own rule for which stops settle text, so both count the same words.
+        settled = {stop_id: by_id[entry["record"]] for stop_id, entry in entries.items()
+                   if entry["record"]
+                   and by_id[entry["record"]].get("answer", {}).get("kind") in APPLIED}
+        reached = reached_words(package, settled)
         rows = []
         for stop in package["stops"]:
             entry = entries[stop["id"]]
@@ -606,7 +635,7 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
             rows.append(stop_row(stop, entry, record, lecture=lecture, version=version,
                                  trial=trial, in_doubt=stop["id"] in in_doubt, distance=distance,
                                  hosted=index, unknown_as_heard=unknown_as_heard, chain=chain,
-                                 heard_how=heard_how))
+                                 heard_how=heard_how, reached=reached.get(stop["id"])))
             if any(v["source"] == "elevenlabs" and v["words"] for v in stop["versions"]):
                 found["stops_with_elevenlabs_words"] += 1
                 found["stops_every_word_found"] += rows[-1]["confidence_min"] is not None

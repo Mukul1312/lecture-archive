@@ -26,9 +26,20 @@ by nobody, so it counts toward the lecture's total and lowers the checked share,
 counted as checked or right (plan of 31 October 2026, §6; until then every such word inside a
 finished span was, which made each accuracy an upper bound). Each version is then charged the
 scorer's own errors against the checked text (`transcript_accuracy.score`: wrong, missing and
-invented words, with a romanisation a reader accepts forgiven). At an agreement stop both versions
-are one text, so its errors are words both sources got wrong together; the summary counts them
-per language, beside the stops. Stops are grouped by the language the package gave them; a reviewer's
+invented words, with a romanisation a reader accepts forgiven).
+
+**A settled text can hold words beyond its stop's own** (Mukul, 8 December 2026: the plan's
+section 2j, decision 7). A typed fix holds what the clip played, and the clip runs past the stop;
+a verse check's printed words can run on too. `scripts.reaching_words` finds each such word and
+the word it stands for in each text. One that another stop settles is counted there only, so it
+is neither heard twice nor charged twice; one that no other stop settles is counted here, beside
+each text's own word for it, so a word a text wrote just outside the stop is not charged as
+missing. Before this, Arrival address #0185's "it is not anything of mine" charged both texts
+three words that #0040 and #0186 settle.
+
+At an agreement stop both versions are one text, so its errors are words both sources got wrong
+together; the summary counts them per language, beside the stops. Stops are grouped by the
+language the package gave them; a reviewer's
 `spoken_language` correction is counted separately and never relabels a stop. The one exception
 (Mukul, 27 November 2026): a stop heard as `mixed` holds more than one language, so it is counted
 under `mixed` and never inside its label's figures, and it is kept as a test case for splitting
@@ -61,6 +72,7 @@ from pathlib import Path
 from scripts.review_contract import (APPLIED, accepted_rules, answer_rules, language_missing,
                                      read_items, refuse_unknown_version, republish_rules,
                                      results_rules, schema_errors)
+from scripts.reaching_words import Reached, counted, lecture_reach
 from scripts.review_package import OUT, PRODUCER_FILES, REPO, git
 from scripts.transcript_accuracy import folded_with_marks, normalise, score
 
@@ -107,6 +119,22 @@ def checked_words(stop: dict, answer: dict) -> list[str] | None:
     if kind == "not-lecturer":
         return []       # a marking: none of these words are the lecturer's
     return None
+
+
+def reached_words(package: dict, settled: dict[str, dict]) -> dict[str, list[Reached]]:
+    """Each settled stop's words beyond its own, by stop id; `settled` maps a stop's id to the
+    record whose applied answer counts there."""
+    stops = {stop["id"]: stop for stop in package["stops"]}
+    return lecture_reach(package, {stop_id: checked_words(stops[stop_id], record["answer"])
+                                   for stop_id, record in settled.items()})
+
+
+def counted_stop(stop: dict, answer: dict,
+                 reached: list[Reached]) -> tuple[list[str], dict[str, list[str]]]:
+    """A settled stop's words as counted, and each of its versions' words as counted."""
+    return counted(checked_words(stop, answer),
+                   {v["source"]: [w["text"] for w in v["words"]] for v in stop["versions"]},
+                   reached)
 
 
 def is_trial(source: str | None) -> bool:
@@ -176,21 +204,22 @@ def import_lecture(answers_path: Path, accepted_path: Path, package_path: Path, 
 
     corrections, agreement, mixed = {}, {}, []
     counted_as = {}   # each stop's language in these results: its label, or mixed if heard so
+    reached = reached_words(package, settled)
     for stop in package["stops"]:
         record = settled.get(stop["id"])
         heard_mixed = record is not None and record.get("spoken_language") == "mixed"
         language = counted_as[stop["id"]] = "mixed" if heard_mixed else stop["language"]
-        text = checked_words(stop, record["answer"]) if record else None
-        if text is None:
+        if record is None:
             total[language] += max(len(tokens([w["text"] for w in v["words"]])[0])
                                    for v in stop["versions"])
             continue
+        text, versions = counted_stop(stop, record["answer"], reached.get(stop["id"], []))
         n = len(tokens(text)[0])
         total[language] += n
         checked[language] += n
         errors = {}
         for version in stop["versions"]:
-            errors[version["source"]] = version_errors(text, [w["text"] for w in version["words"]])
+            errors[version["source"]] = version_errors(text, versions[version["source"]])
             tally = scored[(language, version["source"])]
             tally[0] += errors[version["source"]]
             tally[1] += n

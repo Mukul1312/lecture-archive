@@ -332,6 +332,63 @@ class AgreementWordTests(unittest.TestCase):
                          {"english": {"stops": 1, "both_wrong": 1, "words": 7, "word_errors": 1}})
 
 
+def reaching(folder: Path, typed: str) -> tuple[Path, Path, Path]:
+    """The example export, with the answer that counts at #0088 a typed fix of `typed`.
+
+    #0088 asks about "Not you'll live for only eating." Next in the published text come "This
+    is", which no stop asks about, and #0089's "śreya, lābho jīveta yāvatā.", of which #0089's
+    verse check settles the printed "lābho jīveta yāvatā". ElevenLabs wrote "No. This shreya."
+    there, so it holds no word for "This is" beside #0088.
+    """
+    def retype(lines):
+        return [line.replace('"answer": {"kind": "chose-version", "chosen_source": "published"}',
+                             '"answer": {"kind": "typed-fix", "typed_text": "' + typed + '"}')
+                if "2e9c55dd" in line else line for line in lines]
+    answers, accepted, package = example_export(folder, retype)
+    listed = json.loads(accepted.read_text(encoding="utf-8"))
+    listed["answers"]["sha256"] = hashlib.sha256(answers.read_bytes()).hexdigest()
+    accepted.write_text(json.dumps(listed, ensure_ascii=False), encoding="utf-8")
+    return answers, accepted, package
+
+
+class ReachTests(unittest.TestCase):
+    """A typed fix that holds words beyond its own stop (Mukul, 8 December 2026, plan 2j,
+    decision 7): a word another stop settles is counted there only, and a word a text wrote just
+    outside the stop is not charged to it as missing.
+
+    Before: "Not you'll live for only eating. This is śreya, lābho" was eleven words heard at
+    #0088; ElevenLabs was charged 5 (we'll, and four missing) and the published text 4, among
+    them "lābho", which #0089 settles too.
+    """
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+
+    def english(self, results):
+        return next(e for e in results["languages"] if e["language"] == "english")
+
+    def test_a_word_another_stop_settles_is_counted_there_only(self):
+        results, _ = import_lecture(*reaching(self.folder, "Not you'll live for only eating. "
+                                                           "This is śreya, lābho"),
+                                    revision=REVISION)
+        english = self.english(results)
+        # 21 words heard at the five English stops, then #0088's 7 become 10: "lābho" is #0089's.
+        self.assertEqual(english["reference_words"], 24)
+        errors = {s["source"]: s["errors"] for s in english["sources"]}
+        # ElevenLabs: 8 at "not the lecturer" #0130, and at #0088 "we'll" and the three words it
+        # did not write beside it. The published text wrote "This is śreya," just outside #0088.
+        self.assertEqual(errors, {"published": 0, "elevenlabs": 12})
+
+    def test_a_word_both_texts_wrote_just_outside_the_stop_is_charged_to_neither(self):
+        # "from" is the published word no stop asks about before #0175, and ElevenLabs's last
+        # context word there.
+        _, summary = import_lecture(
+            *agreement_retyped(self.folder, "from a proper teacher, bona fide teacher."),
+            revision=REVISION)
+        self.assertEqual(summary["agreement"],
+                         {"english": {"stops": 1, "both_wrong": 1, "words": 7, "word_errors": 0}})
+
+
 class ErrorCountTests(unittest.TestCase):
     def test_a_version_is_charged_what_it_got_wrong_against_the_checked_text(self):
         checked = "the material mode of passion".split()
