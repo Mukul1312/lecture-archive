@@ -7,6 +7,8 @@
 
 ## 1. Context
 
+**Partial supersession, 2026-10-21:** [ADR-0015](0015-ssggsm-reconstruction-ownership.md) replaces decision 1's two-repository limit only to allow the separately authorized SSGGSM reconstruction repository. Existing flow ownership and the historical rationale below remain unchanged.
+
 On 2026-08-26, A7 rejected a separate repository because it "solves none of the problems
 found" — the digest-case split, `heritage_production`'s isolation, and absolute paths in
 `job.json` — and set one trigger: **"Revisit when one programme has a running pipeline he

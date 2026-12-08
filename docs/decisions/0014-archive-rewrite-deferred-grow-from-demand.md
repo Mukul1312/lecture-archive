@@ -7,6 +7,8 @@
 
 ## 1. Context
 
+**Partial supersession, 2026-10-21:** [ADR-0015](0015-ssggsm-reconstruction-ownership.md) provides a narrow exception to decision 2's repository placement for SSGGSM session reconstruction. The archive rewrite remains deferred and existing transcription/enhancement ownership is unchanged.
+
 [ADR-0004](0004-clean-room-rewrite-with-cutover.md) §5.1 set a start gate: *"The first
 commit creating the new package must land by **2026-09-05**. If it has not, the rewrite
 is not actually starting and this record is revisited rather than left to drift."*
