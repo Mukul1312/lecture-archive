@@ -2138,6 +2138,99 @@ and 8063 were busy, so the app ran on 8064, and 8060 to 8063 were left alone.
 better. Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and
 'Step 4'), then section 2k and every lettered section after it. Then do Step 4, slice 6 only."
 
+## 2r. Update, 9 December 2026: Step 4, slice 6, lines joining words where the order differs (build chat)
+
+**Tried, judged in Chrome, and not kept.** The trial is commit `ed0341e`, and the commit after it
+takes it out. Reverting that second commit brings the lines back. With this, Step 4's six slices
+are done: five built, one tried and left out.
+
+**Where the order differs, measured before building.** There are two places.
+
+- **Inside one stop.** A text wrote a word, but out of place: the strict alignment leaves a said
+  token and a written token unmatched, and they are the same folded word.
+  - ElevenLabs: 13 tokens in 11 stops over the ten lectures (English 5 in 5 of 5,687 stops,
+    Sanskrit 1, heard as unknown 7 in 5, Bengali 0).
+  - The published text: 43 tokens in 36 stops (English 36 in 30).
+  - All 47 stops were read. Most are a common word that recurs ("is", "that", "the", "a") or an
+    alignment tie (BG 3.37 #0070, "The all-devouring" against "It's all"). Few are a real
+    reordering: Evening darshan #0423, published "must first be" for "should be first"; #0652,
+    ElevenLabs "so sweet, nectarean" for "so nectarean, sweet".
+  - Under ElevenLabs's marks, 10 of the 13 are two amber "wrong" words. Their written words show
+    only on hover, so a line would join two words that both read as said. **Not drawn.**
+- **Between two stops.** These are the pairs flagged as two readings (2m rule 3): 10 word-order
+  and 14 copy. Both answers keep a word, and the two texts put it in different stops. The
+  research page's example ("You have just" against "You just have") was of this kind. **These
+  were tried.**
+
+**What the trial built.**
+
+- **`views._joins`.** For each word a flag's two answers both keep, one line runs from its copy in
+  one stop to its copy in the other. `text_runs` gives each word its lines and drops a line whose
+  other end is outside the stretch. Two tests, written first and seen failing (a `KeyError`).
+- **`assets/joins.js`.** It draws connectors over flowing text the standard way:
+  - one SVG beside the text, not inside it, because Dash rebuilds the text's children;
+  - each line placed from its two words' `getBoundingClientRect`;
+  - redrawn by a `MutationObserver` on the text and a `ResizeObserver` on its width;
+  - it takes no clicks.
+
+  On one line, a thin red arc rises into the space between lines. Across a line break, it runs
+  from under the first word to over the second.
+- **A key entry** for the line.
+
+**Measured in Chrome, on 8065.** The check list was written first, and every check read the page
+through its elements, never through screen positions.
+
+- **Every line's ends lay on its two words, 0 px off,** in four stretches:
+  - BG 3.37, 41:00 to 42:00 ("only");
+  - Evening darshan, 4:30 to 5:30 ("still");
+  - Cc. Ādi 7.114, 0:10 to 1:00 ("Lord", and "Sri" with "Śrī");
+  - Arrival class, 20:40 to 21:40 ("hear.", across a line break).
+- **The space between one line's boxes and the next is 6.8 px.** A curve peaking 6 px up touched
+  the box above. At 4.5 px it clears it by 2.75 px.
+
+**Why the lines were not kept.** This was judged with the `ui-ux-design` skill and the design
+guide's rule that a mark must carry something the page does not already say.
+
+1. **Little that is new.** With one shared word a few words apart (BG 3.37, Evening darshan),
+   three things already show the word twice: the red outline, the "two readings" chip and the
+   "+". The arc repeats them.
+2. **Worse with two words.** At Cc. Ādi 7.114, the two arcs run flat and nearly parallel over "in
+   Bhagavad-gītā" and merge into one streak. You cannot see which arc goes to which word.
+3. **Misleading on a long repeat.** At Arrival class, the two readings repeat "cannot hear.
+   Understand?", and only "hear." gets a line. A flag's shared words come from the one-sided
+   versions, so the line says one word is shared.
+4. **No room.** The arcs live in the 6.8 px between lines, 2.75 px under the line above, and make
+   the text look cramped.
+5. **The idea does not carry over.** The research page's case for lines was "two lines
+   crossing", which needs two rows, as in MeetEval's columns. The running text is one row, so
+   nothing crosses: the lines become arcs over neighbouring words.
+
+Mukul was shown the screenshots before and after, at the first three stretches above, and the
+fourth after.
+
+**Not checked, because the lines are not kept:** the panel opening and closing, the switch,
+Earlier and Later, clicks through a line, the hover, and playing. They are the rest of the check
+list, to run if the lines come back.
+
+**After the revert:**
+
+- 93 tests pass.
+- On 8065, BG 3.37 at 41:00 to 42:00 renders as before: 31 runs, 2 of them flagged, no joined
+  words, no line layer and no console errors.
+
+**Not done here:** nothing was written under `data/reference`, and nothing was pushed. 8061 to
+8064 were busy and were left alone; the app ran on 8065.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 93 tests, OK.
+2. To see the trial:
+   - run `git switch --detach ed0341e`;
+   - start the app: `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8065`;
+   - open `http://127.0.0.1:8065/lecture?lecture=bg-3-37-the-duty-of-a-human-being-brisbane&from=41:00&to=42:00`
+     and scroll to "two readings";
+   - stop the app, then `git switch import-counts-only-what-was-heard`.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
