@@ -177,8 +177,8 @@ building anything here.
 **Later still on 7 December: the inputs to that discussion are written down.** Two pages were
 added to the evaluation research, both in the site's navigation:
 
-- `research/docs/evaluation/insights-from-dictate-evals-2026-12-07.md`: what the dictate-evals
-  research (frameworks, trackers, speech scoring tools, harnesses, statistics) carries over. It
+- `research/docs/evaluation/insights-from-another-evaluation-2026-12-07.md`: what another
+  evaluation project's research (frameworks, trackers, speech scoring tools, harnesses, statistics) carries over. It
   proposes changes to slices 1, 2, 5 and 8, listed in its last table. None is adopted.
 - `research/docs/evaluation/aws-services-2026-12-07.md`: eight AWS services read at AWS's own
   pages. None can be the evaluation.
@@ -822,7 +822,7 @@ by hand.
 | Verses and timing | Verse identification outcomes; word timing | "No hand-marked onsets exist" |
 
 No page loads a stylesheet or script from outside. Responses are not cached. The pattern is in
-CloseWhispr's `evals/ui/dashboard.py`, which is Mukul's own code.
+a dashboard of Mukul's own, in another project.
 
 ## 9. Order of work
 
