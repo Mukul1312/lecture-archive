@@ -865,10 +865,13 @@ in doubt). 313 stops lack a language, and no lecture is complete. The explorer's
 tape builds with no timing problem. The 0.1 tables were copied aside before the rebuild, outside
 the repository.
 
-**Left:** merge `eval-merge` into `import-counts-only-what-was-heard` once the discussion chat
-has committed its own edit to sections 2c and 2g; its text and 2h's insertion meet at the end of
-2g and will be joined by hand. Then remove both worktrees, junctions first. Nothing is pushed
-without Mukul's word.
+**Then, with Mukul's word for each step:** the discussion chat's edit to 2c and 2g was committed
+unchanged (`7973cf8`), and `eval-merge` merged into `import-counts-only-what-was-heard` without a
+conflict (`909f85d`); the text joins where 2g ends and 2h begins. The 15 affected test folders
+pass there. Both worktrees are removed: their 17 junctions were unlinked first, with the main
+checkout's linked data counted before and after (unchanged). Chat B's folder is left empty,
+held open by a process, and can be deleted once that is closed. The app now runs from the main
+checkout. Pushed at Mukul's word.
 
 ## 3. Rules that bind this work
 
