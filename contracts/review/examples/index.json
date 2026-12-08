@@ -1,5 +1,5 @@
 {
-  "what_this_is": "The golden examples for the draft contract. Tests on both sides read this list, and every file must give the stated result. 'valid' passes the schema and every rule. 'fails-schema' is rejected by JSON Schema validation. 'fails-rule' passes the schema but breaks the named rule in contracts-proposal/README.md. A .jsonl file is checked line by line, and its rules are checked across all its lines. A package with 'previous' is a later version of that package, and rule P11 is checked against it as well.",
+  "what_this_is": "The golden examples for the draft contract. Tests on both sides read this list, and every file must give the stated result. 'valid' passes the schema and every rule. 'fails-schema' is rejected by JSON Schema validation. 'fails-rule' passes the schema but breaks the named rule in contracts-proposal/README.md. A .jsonl file is checked line by line, and its rules are checked across all its lines. A package with 'previous' is a later version of that package, and rule P11 is checked against it as well. An answers example with 'completes_its_stop' also says whether, as the answer that counts at a stop the app lists as answered, it completes that stop (rule D1, since answers 1.2). D1 never refuses a file.",
   "examples": [
     {
       "file": "valid/package-bg-3-37-brisbane.json",
@@ -184,6 +184,60 @@
       "schema": "review-answers.schema.json",
       "expect": "fails-schema",
       "why": "The record says mixed but names version 1.0. The value mixed arrived in version 1.1, so a record that uses it must say so."
+    },
+    {
+      "file": "valid/package-bg-3-37-brisbane-v3.json",
+      "schema": "lecture-review-package.schema.json",
+      "previous": "valid/package-bg-3-37-brisbane-v2.json",
+      "expect": "valid",
+      "about": "Version 3 of the example package (8 December 2026), made for answers 1.2: every stop of version 2 unchanged under its id, and one new single-version stop, #0179, over ElevenLabs's words just after #0176. The published transcript has no words there, so, like every ElevenLabs-only stop in a real package, it is labelled unknown. Rule P11 is checked against version 2.",
+      "illustrative": [
+        "package.published_at",
+        "producer.command",
+        "stop #0179: which words form it, its context and its context words",
+        "everything the previous versions mark illustrative"
+      ]
+    },
+    {
+      "file": "valid/answer-not-sure-of-language.json",
+      "schema": "review-answers.schema.json",
+      "package": "valid/package-bg-3-37-brisbane-v3.json",
+      "expect": "valid",
+      "completes_its_stop": true,
+      "about": "Version 1.2 (8 December 2026). A reviewer confirms stop #0179, labelled unknown, and says they are not sure which language it is. Before 1.2 the app's 'Not sure' saved nothing, so it looked the same as a language never given. not-sure completes an unknown stop (rule D1), and the stop stays under unknown in the results.",
+      "illustrative": ["every field"]
+    },
+    {
+      "file": "valid/answer-unknown-stop-without-language.json",
+      "schema": "review-answers.schema.json",
+      "package": "valid/package-bg-3-37-brisbane-v3.json",
+      "expect": "valid",
+      "completes_its_stop": false,
+      "about": "Version 1.2. Stop #0179, labelled unknown, confirmed with no language. The record is valid, but it does not complete its stop: on a stop labelled unknown the answer that counts must carry a language, mixed, other or not-sure (rule D1, Mukul, 8 December 2026). The same reviewer completes it by answering again with one, superseding this record.",
+      "illustrative": ["every field"]
+    },
+    {
+      "file": "valid/answer-not-lecturer-without-language.json",
+      "schema": "review-answers.schema.json",
+      "package": "valid/package-bg-3-37-brisbane-v3.json",
+      "expect": "valid",
+      "completes_its_stop": true,
+      "about": "Version 1.2. Stop #0179, labelled unknown, answered 'not the lecturer' with no language. Such an answer is exempt from rule D1 (Mukul, 8 December 2026) and completes the stop: its words stay outside the lecturer's figures whatever their language.",
+      "illustrative": ["every field"]
+    },
+    {
+      "file": "invalid/answer-not-sure-on-a-labelled-stop.json",
+      "schema": "review-answers.schema.json",
+      "package": "valid/package-bg-3-37-brisbane.json",
+      "expect": "fails-rule",
+      "rule": "A10",
+      "why": "not-sure on stop #0176, which is labelled English. not-sure is allowed only on a stop labelled unknown, the only place the app offers it."
+    },
+    {
+      "file": "invalid/answer-not-sure-in-version-1-1.json",
+      "schema": "review-answers.schema.json",
+      "expect": "fails-schema",
+      "why": "The record says not-sure but names version 1.1. The value not-sure arrived in version 1.2, so a record that uses it must say so."
     },
     {
       "file": "invalid/accepted-answered-without-record.json",

@@ -21,6 +21,7 @@ from scipy import stats
 
 from scripts.eval_estimate import (MIN_LECTURES, TABLES_READ, check_interval, estimate, interval,
                                    made_up_lectures, read_tables, serialise, write)
+from scripts.eval_tables import FORMAT as TABLES_FORMAT
 
 NOW = "2026-12-08T00:00:00Z"
 DONE = ("answered", "checked", "settled")
@@ -90,7 +91,7 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
                 "lecturer_words_owner_trial": total(
                     [row for row in lecturer if row["trial_answer"]], "words_settled"),
                 "trial": True})
-    manifest = {"schema": "eval-tables/0.1", "export": "2026-12-08T000000Z", "trial": True,
+    manifest = {"schema": TABLES_FORMAT, "export": "2026-12-08T000000Z", "trial": True,
                 "rules": {"unknown_stops_counted_as_heard": True,
                           "trial_ids": ["owner-a"], "trial_ids_confirmed": False,
                           "minimum_words_for_a_rate": 100, **(rules or {})},
@@ -306,6 +307,22 @@ class OutsideTheFigure(unittest.TestCase):
                          + words["timing_in_doubt"] + words["in_stops_with_nothing_settled"]
                          + words["left_out_as_the_owners_trial"] + words["no_stop_asks_about"])
         self.assertEqual(words["in_stops_with_nothing_settled"], 9)
+
+    def test_a_stop_nobody_played_is_left_out_and_counted_beside_the_figure(self):
+        # Nothing played on its own screen and no neighbouring clip reached it (Mukul, 8 December
+        # 2026): its answer may not rest on listening, so it goes back to the same reviewer.
+        stops = six_english() + [stop("lecture-1", 94, "english", 10, 3, counts_in="not-played")]
+        entry = language(run(stops), "english")
+        self.assertAlmostEqual(entry["figure"]["rate"], 120 / 2400)
+        self.assertEqual(entry["outside_the_figure"]["not_played"],
+                         {"stops": 1, "words": 10, "elevenlabs_errors": 3})
+        self.assertEqual(entry["words"]["not_played"], 10)
+        self.assertIn("no record that their audio was played", " ".join(entry["leaves_out"]))
+
+    def test_a_place_the_estimator_does_not_know_is_refused_never_taken_as_the_lecturers(self):
+        stops = six_english() + [stop("lecture-1", 95, "english", 10, 3, counts_in="somewhere-new")]
+        with self.assertRaisesRegex(ValueError, "refused.*somewhere-new"):
+            run(stops)
 
     def test_what_the_figure_leaves_out_is_said_in_words_with_its_counts(self):
         stops = six_english() + [stop("lecture-1", 90, "english", 12, 12, counts_in="not-lecturer")]

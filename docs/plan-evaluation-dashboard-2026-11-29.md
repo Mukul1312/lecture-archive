@@ -236,7 +236,8 @@ import's results for all ten lectures; the build refuses otherwise.
 
 ## 2c. Decisions of 8 December 2026: language is compulsory, and who fills it in
 
-Decided by Mukul on 8 December in the discussion chat. **Nothing in this section is built.**
+Decided by Mukul on 8 December in the discussion chat. **Points 1 and 2 of "To build" are built in
+chat B, 8 December: see 2c.1. Point 3 is not.**
 
 **His decisions, in his words:**
 
@@ -334,6 +335,89 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
   marked not sure would be complete and stay under `unknown` in the tables.
 - **On the app's side** the list and the nudge wait for Mukul's go-ahead there, and the progress
   change waits for the format change here.
+
+### 2c.1 Chat B, 8 December 2026: the format change, the import and the tables
+
+**Mukul's answers to the two questions 2g left him** (asked with the figures above):
+
+- **A stop with no recorded listening: three classes, with a reach check.** (1) Played on its own
+  screen in any of the answers in the chain of the answer that counts: counted. (2) Not played
+  there, but it lies inside the clip of the stop that person answered just before, and that
+  clip played at least as long as it takes to reach this stop's end from the clip's start:
+  counted, and marked. (3) Neither: kept out of the figures in a count of its own, and sent back
+  to the same reviewer. The reach check is a lower bound, since a replay also adds seconds.
+- **A "not the lecturer" answer is exempt from the language rule.** It completes an `unknown`
+  stop without a language.
+
+**Built, tests passing, committed on `compulsory-language`, not pushed:** `dea52b8` (the format),
+`8fbdfb3` (tables, estimator, import), `83c127f` (the reach check's boundary, the printout), and
+the commit that adds this record. The 7 test modules that use this code pass (208 tests).
+
+**1. The format: answers 1.2** (`contracts/review/`, README item 11).
+
+- `spoken_language` gains `not-sure`, allowed only on a stop labelled `unknown` (rule A10),
+  since the app's menu offers "Not sure" only there. Allowing it elsewhere later only adds.
+- Rule D1: on a stop labelled `unknown` the answer that counts completes the stop only with a
+  `spoken_language`, `not-sure` included; `not-lecturer` is exempt. It refuses no file, applies
+  to records of every version and to anyone's answer that counts (a supervisor's too), and lives
+  in `scripts/review_contract.py` as `stop_complete` and `language_missing`.
+- Six examples: version 3 of the example package adds one `unknown` stop (#0179) for them to
+  answer. The index's new `completes_its_stop` says what D1 gives each answer example.
+- **The change order (README, Versioning) is at step 1.** Step 2: `review-assistance` re-pins
+  `contracts/review/` at `dea52b8` or later; its tests then fail on the six new examples until
+  it saves "Not sure" as `not-sure` in answers 1.2, checks A10 and counts progress by D1. No
+  package uses anything new, so step 4 asks nothing here. The reader here already takes 1.2.
+
+**2. The import and the tables (`eval-tables/0.2`).**
+
+- A stop row reads every answer in the chain of the one that counts (`supersedes`):
+  `answers_given`, `active_seconds_total` and `active_seconds_first` (`active_seconds` is still
+  the counting answer's), `played_seconds`, `listening`, `heard_in_clip_of`, and
+  `language_given_at` with `language_given_with_clip_played` (the first answer of the chain to
+  name the language that counts, 1 being the first answer). `complete` and `language_missing`
+  are D1's.
+- `listening` takes the three classes. The neighbour is the record that person wrote just
+  before any answer of the chain, ordered by parsed time (as text, `38.55Z` sorts before
+  `38.5Z`). The reach is rounded to milliseconds: #0572 of Cc. Ādi 4.256-258 played 7.2 s
+  against 7.2000000000000455. `not-played` is a new `counts_in`, after timing-in-doubt and
+  before not-lecturer. An answer without `clip_played_seconds` is refused; none of the 10,064
+  records in the three exports lacks it.
+- A lecture row adds `stops_missing_language`, `not_played_stops`, `_words`, `_el_errors` and
+  `neighbouring_clip_stops`; `complete` is D1 over every stop. The manifest adds `listening`
+  and three rules. `not-sure` never moves a stop out of `unknown`.
+- The import counts `not-sure` and the stops missing a language apart from corrections.
+- The estimator keeps `not-played` stops outside its figure as counts, and now **refuses a
+  `counts_in` it does not know**: before, any value other than the three it named fell through
+  to the lecturer's figure.
+
+**Measured on export `2026-12-07T161906Z`**, tables rebuilt in this worktree's copy from
+`83c127f` with `--count-unknown-as-heard` (the main checkout's tables and estimate are
+untouched):
+
+- Of 9,106 answers that count: 9,049 played their own clip (75 of them only in an earlier
+  answer of the chain), 18 were heard in the clip answered just before, 39 have no record of
+  being played (`reviewer-04` 37, `reviewer-01` 2; one is also timing-in-doubt and counts
+  there). Of the 26 that lie inside a neighbouring clip that played, 8 fail the reach check,
+  short by 0.18, 0.34, 0.44, 0.5, 0.98, 1.1, 3.59 and 5.96 s.
+- The lecturer's figures lose those 38 stops: English 23,611 words and 1,340 errors become
+  23,473 and 1,329; Sanskrit 1,807 and 534 become 1,771 and 531; Bengali 688 and 154 become
+  668 and 149. The estimator under 2f's settings: English 5.68% becomes 5.66% (3.34 to 9.60%),
+  Sanskrit 29.63% becomes 30.07%, Bengali 22.38% becomes 22.31%. TRIAL export, these lectures.
+- D1: 313 stops lack a language, the 344 above less the 31 "not the lecturer". By lecture as
+  in 2c, except Cc. Ādi 7.108-109 5 and the evening darshan 12. No lecture is complete. Every
+  one of the 313 settles text; none is a "can't tell".
+- 548 answers that count replaced earlier ones. At 329 the language that counts arrived after
+  the first answer, and at 77 of those no clip played on the answer that gave it.
+
+**Left for the merge and after:**
+
+- Tables 0.2 carry a `counts_in` value chat A's screens have not seen. Whoever merges this
+  branch after A checks A's readers of `counts_in`.
+- In this worktree's copy, `eval/2026-12-07T161906Z/sde/` was built from the 0.1 tables and is
+  stale; make it again with `scripts.eval_export_sde` after the merge, with the main checkout's
+  tables and estimate.
+- The 39 stops to send back are the stop rows whose `listening` is `not-played`. Sending them
+  back is the app's (point 3).
 
 ## 2d. Update, 8 December 2026: the clips, and how the rest is divided
 

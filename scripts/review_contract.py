@@ -34,7 +34,7 @@ CONTRACT = REPO / "contracts/review"
 # new field anyway - better to say why (agreed 29 October 2026: update the reader first).
 KNOWN = {
     "lecture-review-package": (1, 0),
-    "review-answers": (1, 1),
+    "review-answers": (1, 2),
     "accepted-answers": (1, 0),
     "review-results": (0, 2),
 }
@@ -43,6 +43,9 @@ KNOWN = {
 # send it back for a decision. The same set as the app's APPLIED_KINDS.
 APPLIED = frozenset({"chose-version", "both-right", "confirmed", "typed-fix", "not-lecturer",
                      "verse-confirmed"})
+
+# The states in which the app's list names an answer that counts (README, "Which answer counts").
+DONE = frozenset({"answered", "checked", "settled"})
 
 # Which answers fit which kind of stop: the README's "Kinds of stop" table.
 FITS = {
@@ -270,8 +273,26 @@ def republish_rules(previous: dict, current: dict) -> list[RuleBreak]:
     return found
 
 
+def language_missing(stop: dict, record: dict | None) -> bool:
+    """Rule D1: the answer that counts at a stop labelled `unknown` names no language.
+
+    Since answers 1.2 (Mukul, 8 December 2026) such an answer leaves its stop incomplete. Any
+    `spoken_language` completes it, `not-sure` included, and a "not the lecturer" answer needs
+    none, because its words count in no language's figures for the lecturer. A stop with a
+    language label needs no answer to name one. D1 never refuses a file: the answer is valid.
+    """
+    if record is None or stop["language"] != "unknown" or "spoken_language" in record:
+        return False
+    return record.get("answer", {}).get("kind") != "not-lecturer"
+
+
+def stop_complete(state: str, stop: dict, record: dict | None) -> bool:
+    """Whether a stop is complete: the app's list names an answer for it, and D1 is met."""
+    return state in DONE and record is not None and not language_missing(stop, record)
+
+
 def answer_rules(records: list[dict], packages: dict[str, dict]) -> list[RuleBreak]:
-    """Rules A1-A9 for an answers file.
+    """Rules A1-A10 for an answers file.
 
     `packages` maps each package file's SHA-256 to the package. A record carried over from an
     earlier version of the lecture's package is checked against the version it was given on.
@@ -325,6 +346,9 @@ def answer_rules(records: list[dict], packages: dict[str, dict]) -> list[RuleBre
             add("A7", record, "the note is not in Unicode NFC")
         if record.get("spoken_language") == stop["language"]:
             add("A9", record, "spoken_language repeats the stop's own language")
+        if record.get("spoken_language") == "not-sure" and stop["language"] != "unknown":
+            add("A10", record, f"not-sure on a stop labelled {stop['language']}; it is allowed "
+                               "only where the label is unknown")
         if _time(record["answered_at"]) < _time(package["package"]["published_at"]):
             add("A8", record, "is earlier than its package")
 

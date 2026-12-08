@@ -49,6 +49,29 @@ ids is `TRIAL_IDS`, proposed by the review app's side and **not yet confirmed by
 
 `confidence_min` and `confidence_mean` are ElevenLabs's own `p` for its words in the stop, as its
 file holds it: a log-probability, 0 for certain and never above 0.
+
+**Whether anyone heard a stop** (`listening`, Mukul, 8 December 2026) is read from every answer in
+the chain of the one that counts, following `supersedes`, never from the newest alone: a person
+who answers a stop again often does not replay it. `clip_played_seconds` counts only audio played
+while that stop is on screen, and a clip runs a few seconds either side of its words, so a stop is
+often heard in the clip of the stop before it. Three classes:
+
+- `own-clip`: played on its own screen in some answer of the chain.
+- `neighbouring-clip`: not, but it lies inside the clip of the stop that person answered just
+  before one of those answers, and that clip played at least as long as it takes to reach this
+  stop's end from the clip's start. Counted, and marked (`heard_in_clip_of`). A lower bound only:
+  a replay adds seconds too.
+- `not-played`: neither. Such a stop is kept out of the figures, `counts_in` `not-played`, in a
+  count of its own, to be sent back to the same reviewer. Timing in doubt comes first, then this,
+  then "not the lecturer".
+
+An answer that does not say how much of its clip played is refused: nothing is assumed. Time per
+stop is the total over the chain (`active_seconds_total`), beside the first answer's.
+
+**Complete** is rule D1 of the review format (answers 1.2): the app lists an answer for the stop,
+and on a stop labelled `unknown` that answer names the language, `not-sure` included; a "not the
+lecturer" answer needs none. A lecture is complete when every one of its stops is. `not-sure`
+never moves a stop out of `unknown`.
 """
 
 import argparse
@@ -60,7 +83,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.review_contract import APPLIED, read_items
+from scripts.review_contract import APPLIED, DONE, language_missing, read_items, stop_complete
 from scripts.review_findings import classify
 from scripts.review_import import (EXPORTS, LANGUAGES, MIN_WORDS, checked_words, import_lecture,
                                    is_trial, tokens, version_errors)
@@ -68,14 +91,13 @@ from scripts.review_package import OUT as PACKAGES, REPO, git
 from scripts.transcript_accuracy import score
 from scripts.word_errors import letter_errors, rate, split
 
-FORMAT = "eval-tables/0.1"
+FORMAT = "eval-tables/0.2"
 EVAL = REPO / "data/reference/review/eval"
 HOSTED = REPO / "data/reference/analysis/hosted/elevenlabs"
 TIMING_IN_DOUBT = REPO / "data/reference/review/timing-in-doubt-2026-12-07.tsv"
 # The owner's trial accounts, as the review app's side listed them on 7 December 2026.
 TRIAL_IDS = ("mukul", "mukul-dualite")
 TRIAL_IDS_CONFIRMED = False         # Mukul has not confirmed the list
-DONE = ("answered", "checked", "settled")
 INDIC = ("sanskrit", "bengali")
 # The code that decides what the tables say. A table is traced to these files by their bytes.
 CODE_FILES = ("scripts/eval_tables.py", "scripts/word_errors.py", "scripts/review_import.py",
@@ -100,7 +122,7 @@ def counted_language(label: str, heard: str | None, unknown_as_heard: bool) -> s
     """The language a settled stop counts under; `heard` is what its counting answer named."""
     if heard == "mixed":
         return "mixed"
-    if unknown_as_heard and label == "unknown" and heard:
+    if unknown_as_heard and label == "unknown" and heard and heard != "not-sure":
         return heard
     return label
 
@@ -180,10 +202,79 @@ def read_timing_list(path: Path) -> dict[str, dict[str, str]]:
     return listed
 
 
+def played(record: dict) -> float:
+    """Seconds of a record's clip played on its own screen. A record that does not say is
+    refused."""
+    if "clip_played_seconds" not in record:
+        raise ValueError(f"refused - record {record['id']} ({record['stop']}) has no "
+                         "clip_played_seconds, so whether its stop was heard cannot be read; "
+                         "nothing is assumed")
+    return record["clip_played_seconds"]
+
+
+def chain_of(record: dict, by_id: dict[str, dict]) -> list[dict]:
+    """The answer that counts and every earlier answer of that person's it replaced, oldest
+    first."""
+    chain = [record]
+    while chain[-1]["supersedes"]:
+        chain.append(by_id[chain[-1]["supersedes"]])
+    return chain[::-1]
+
+
+def answered_before(records: list[dict]) -> dict[str, dict | None]:
+    """Each record's id, mapped to the same person's record written just before it."""
+    before: dict[str, dict | None] = {}
+    last: dict[str, dict] = {}
+    when = lambda r: datetime.fromisoformat(r["answered_at"].replace("Z", "+00:00"))
+    for record in sorted(records, key=when):                # stable: file order on a tie
+        before[record["id"]] = last.get(record["by"]["id"])
+        last[record["by"]["id"]] = record
+    return before
+
+
+def listening(stop: dict, chain: list[dict], before: dict[str, dict | None],
+              stops: dict[str, dict]) -> tuple[str, str | None]:
+    """How a stop was heard (`own-clip`, `neighbouring-clip`, `not-played`), and in whose clip.
+
+    A neighbouring clip counts only if the stop lies inside it and it played at least as long as
+    it takes to reach the stop's end from the clip's start (Mukul, 8 December 2026).
+    """
+    if any(played(record) > 0 for record in chain):
+        return "own-clip", None
+    for record in chain:
+        previous = before[record["id"]]
+        if previous is None:
+            continue
+        neighbour = stops.get(previous["stop"])
+        if neighbour is None:
+            raise ValueError(f"refused - record {previous['id']} answers {previous['stop']}, "
+                             "which this package version does not hold")
+        clip = neighbour["context"]
+        if (clip["start"] <= stop["start"] and stop["end"] <= clip["end"]
+                and played(previous) >= round(stop["end"] - clip["start"], 3)):
+            return "neighbouring-clip", previous["stop"].rsplit("#", 1)[1]
+    return "not-played", None
+
+
+def language_given(chain: list[dict]) -> tuple[int | None, bool | None]:
+    """Which answer of the chain (1 = the first) first named the language the counting one names,
+    and whether that answer's clip played. Nulls when the counting answer names none."""
+    heard = chain[-1].get("spoken_language")
+    if heard is None:
+        return None, None
+    at = next(k for k, record in enumerate(chain) if record.get("spoken_language") == heard)
+    return at + 1, played(chain[at]) > 0
+
+
 def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, version: int,
              trial: bool, in_doubt: bool, distance, hosted: dict | None,
-             unknown_as_heard: bool) -> dict:
-    """One stop: what it asked, what was answered, and what each text got wrong."""
+             unknown_as_heard: bool, chain: list[dict] | None = None,
+             heard_how: tuple[str, str | None] | None = None) -> dict:
+    """One stop: what it asked, what was answered, and what each text got wrong.
+
+    `chain` is the answer that counts and the answers it replaced, oldest first, and `heard_how`
+    what `listening` says of it; both are None when no answer counts.
+    """
     versions = {v["source"]: v["words"] for v in stop["versions"]}
     words = {source: [w["text"] for w in listed] for source, listed in versions.items()}
     kind = record.get("answer", {}).get("kind") if record else None
@@ -218,11 +309,13 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
         if "published" in words:
             counts["pub_errors"] = version_errors(settled, words["published"])
         counts_in = ("timing-in-doubt" if in_doubt else
+                     "not-played" if heard_how[0] == "not-played" else
                      "not-lecturer" if kind == "not-lecturer" else "lecturer")
 
     low, mean = confidence(hosted, versions.get("elevenlabs", []))
     text = lambda source: " ".join(words[source]) if source in words else None
     by = record["by"] if record else {}
+    given_at, given_played = language_given(chain) if chain else (None, None)
     return {
         "lecture": lecture, "stop": stop["id"].rsplit("#", 1)[1], "package_version": version,
         "kind": stop["kind"], "language": stop["language"], "heard_language": heard,
@@ -233,6 +326,16 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
         "by_role": by.get("role"), "by_id": by.get("id"),
         "active_seconds": record.get("active_seconds") if record else None,
         "answered_at": record.get("answered_at") if record else None,
+        "complete": stop_complete(entry["state"], stop, record),
+        "language_missing": language_missing(stop, record),
+        "language_given_at": given_at, "language_given_with_clip_played": given_played,
+        "answers_given": len(chain) if chain else None,
+        "active_seconds_total": (round(sum(r["active_seconds"] for r in chain), 3)
+                                 if chain else None),
+        "active_seconds_first": chain[0]["active_seconds"] if chain else None,
+        "played_seconds": round(sum(played(r) for r in chain), 3) if chain else None,
+        "listening": heard_how[0] if heard_how else None,
+        "heard_in_clip_of": heard_how[1] if heard_how else None,
         "trial": trial, "trial_answer": by["id"] in TRIAL_IDS if record else None,
         "timing_in_doubt": in_doubt, "counts_in": counts_in,
         "published": text("published"), "elevenlabs": text("elevenlabs"),
@@ -320,8 +423,10 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
                  unasked: dict[str, int], trial: bool) -> list[dict]:
     """One row per language of one lecture, added up from its stop rows."""
     lecture = package["lecture"]
-    states = [entry["state"] for entry in accepted["stops"]]
-    complete = bool(states) and all(state in DONE for state in states)
+    if len(rows) != len(accepted["stops"]):
+        raise ValueError(f"refused - {lecture['id']}: {len(rows)} stop rows for "
+                         f"{len(accepted['stops'])} stops in the app's list")
+    complete = bool(rows) and all(row["complete"] for row in rows)        # rule D1
     counted = {f"{lecture['id']}#{row['stop']}": row["counted_as"] for row in rows}
     roles: dict[str, Counter] = {}
     for record in records:
@@ -338,6 +443,7 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
         settled = [row for row in stops if row["settled"] is not None]
         lecturer = [row for row in settled if row["counts_in"] == "lecturer"]
         elsewhere = [row for row in settled if row["counts_in"] == "not-lecturer"]
+        silent = [row for row in settled if row["counts_in"] == "not-played"]
         doubted = [row for row in stops if row["timing_in_doubt"]]
         owner = [row for row in lecturer if row["trial_answer"]]
         agreed = [row for row in lecturer if row["kind"] == "agreement-sample"]
@@ -354,6 +460,7 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
             "stops_total": len(stops),
             "stops_done": sum(1 for row in stops if row["state"] in DONE),
             "complete": complete,
+            "stops_missing_language": sum(1 for row in stops if row["language_missing"]),
             "words_total": words_total, "words_unasked": unasked[language],
             "words_heard": words_heard,
             "share_heard": round(min(1.0, words_heard / words_total), 3) if words_total else 0.0,
@@ -366,6 +473,10 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
             "timing_in_doubt_answered": sum(1 for row in doubted if row["state"] in DONE),
             "timing_in_doubt_words": total(doubted, "words_settled"),
             "timing_in_doubt_el_errors": total(doubted, "el_errors"),
+            "not_played_stops": len(silent), "not_played_words": total(silent, "words_settled"),
+            "not_played_el_errors": total(silent, "el_errors"),
+            "neighbouring_clip_stops": sum(1 for row in lecturer
+                                           if row["listening"] == "neighbouring-clip"),
             "lecturer_stops": len(lecturer),
             "lecturer_words": total(lecturer, "words_settled"),
             "lecturer_el_words": el_words,
@@ -388,10 +499,12 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
     return out
 
 
-LANGUAGE_SUMS = ("stops_total", "stops_done", "words_total", "words_heard", "el_errors",
-                 "pub_errors", "not_lecturer_stops", "not_lecturer_el_errors",
-                 "timing_in_doubt_stops", "timing_in_doubt_answered", "timing_in_doubt_words",
-                 "timing_in_doubt_el_errors", "lecturer_stops", "lecturer_words",
+LANGUAGE_SUMS = ("stops_total", "stops_done", "stops_missing_language", "words_total",
+                 "words_heard", "el_errors", "pub_errors", "not_lecturer_stops",
+                 "not_lecturer_el_errors", "timing_in_doubt_stops", "timing_in_doubt_answered",
+                 "timing_in_doubt_words", "timing_in_doubt_el_errors", "not_played_stops",
+                 "not_played_words", "not_played_el_errors", "neighbouring_clip_stops",
+                 "lecturer_stops", "lecturer_words",
                  "lecturer_el_words", "lecturer_el_errors", "lecturer_el_wrong",
                  "lecturer_el_missing", "lecturer_el_extra", "lecturer_words_owner_trial",
                  "lecturer_el_errors_owner_trial")
@@ -482,14 +595,18 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
             index = hosted_index(hosted_path)
 
         by_id = {record["id"]: record for record in records}
+        before = answered_before(records)
         distance = indic_index(package["transcript"]["words"])
         rows = []
         for stop in package["stops"]:
             entry = entries[stop["id"]]
             record = by_id[entry["record"]] if entry["record"] else None
+            chain = chain_of(record, by_id) if record else None
+            heard_how = listening(stop, chain, before, by_stop) if record else None
             rows.append(stop_row(stop, entry, record, lecture=lecture, version=version,
                                  trial=trial, in_doubt=stop["id"] in in_doubt, distance=distance,
-                                 hosted=index, unknown_as_heard=unknown_as_heard))
+                                 hosted=index, unknown_as_heard=unknown_as_heard, chain=chain,
+                                 heard_how=heard_how))
             if any(v["source"] == "elevenlabs" and v["words"] for v in stop["versions"]):
                 found["stops_with_elevenlabs_words"] += 1
                 found["stops_every_word_found"] += rows[-1]["confidence_min"] is not None
@@ -508,7 +625,10 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
         "built_at": now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "rules": {"unknown_stops_counted_as_heard": unknown_as_heard,
                   "trial_ids": list(TRIAL_IDS), "trial_ids_confirmed": TRIAL_IDS_CONFIRMED,
-                  "minimum_words_for_a_rate": MIN_WORDS},
+                  "minimum_words_for_a_rate": MIN_WORDS,
+                  "complete": "review format rule D1 (answers 1.2)",
+                  "not_played_kept_out": True,
+                  "neighbouring_clip_must_play_to": "the stop's end"},
         "inputs": inputs,
         "code": {"revision": revision, "dirty": dirty,
                  "files": {name: code_sha256(REPO / name) for name in CODE_FILES}},
@@ -518,6 +638,8 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
             1 for row in stops if row["el_errors_strict"] is not None
             and row["el_wrong"] + row["el_missing"] + row["el_extra"] != row["el_errors_strict"]),
         "timing_in_doubt": {key: doubt[key] for key in ("listed", "in_this_export", "answered")},
+        "listening": {how: sum(1 for row in stops if row["listening"] == how)
+                      for how in ("own-clip", "neighbouring-clip", "not-played")},
         "confidence": {key: found[key] for key in ("stops_with_elevenlabs_words",
                                                    "stops_every_word_found")},
     }
@@ -605,6 +727,15 @@ def main(argv: list[str] | None = None) -> int:
     doubt = manifest["timing_in_doubt"]
     print(f"timing in doubt: {doubt['in_this_export']} stops of this export "
           f"({doubt['answered']} answered), outside the lecturer's figures")
+    heard = manifest["listening"]
+    print(f"listening: {heard['own-clip']} answers that count played their own clip; "
+          f"{heard['neighbouring-clip']} were heard in the clip answered just before (counted, "
+          f"marked); {heard['not-played']} have no record of being played (kept out, to go back "
+          "to the same reviewer)")
+    lectures = {row["lecture"]: row["complete"] for row in tables["lectures"]}
+    print(f"lectures complete (rule D1): {sum(lectures.values())} of {len(lectures)}; stops "
+          f"labelled unknown answered without a language: "
+          f"{sum(1 for row in stops if row['language_missing'])}")
     held = manifest["confidence"]
     print(f"ElevenLabs's confidence found for {held['stops_every_word_found']} of "
           f"{held['stops_with_elevenlabs_words']} stops where it has words")

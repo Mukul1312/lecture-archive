@@ -64,6 +64,8 @@ Four choices to note:
 
   **A reviewer may also say `mixed`** (answers 1.1, agreed with Mukul on 27 November 2026): the stop holds more than one language, such as English with a Sanskrit phrase. The package still gives every stop exactly one language, and `mixed` is never a stop's label; it is only the reviewer's correction. So it is allowed on any stop, and it never repeats the stop's label (A9). Results count a stop heard as `mixed` under `mixed`, not under its label (see the results file). `lecture-archive` collects these stops as a second test set: passages where the language changes, for testing how it splits them.
 
+  **On a stop labelled `unknown`, the answer that counts names the language** (answers 1.2, Mukul, 8 December 2026). The package could not tell what was spoken there, so an answer without a language leaves the stop incomplete (rule D1 below). A reviewer may complete it in the first round or in a second one, by answering again. A reviewer who listened and honestly cannot tell says **`not-sure`**, which completes the stop and leaves it under `unknown` in the results. Before 1.2 the app's "Not sure" saved nothing, so it looked the same as a language never given. `not-sure` is allowed only on a stop labelled `unknown`, the only place the app offers it (A10). A "not the lecturer" answer needs no language: its words count in no language's figures for the lecturer.
+
 - **Spelling-only differences get "both are right"** (agreed 29 October 2026). The two versions may differ only in spelling, such as Kṛṣṇa and Krishna, or Śrīla and Srila. The app cannot tell which differences are spelling only, because it does no language processing, so the answer is offered on every word disagreement and the reviewer judges. `lecture-archive` decides which spelling goes into the checked text. Neither version counts as wrong for that stop.
 - **Agreement samples show one text.** The requirements say they appear like any other stop. Showing two identical versions as A and B would give them away, so the app shows them like a single-version stop. That is why there is a `confirmed` answer beside `chose-version`.
 - **A verse is never pasted in whole.** The package carries only the printed portion the match covers. Only the words a reviewer confirms as recited count as spoken text. Reviewers start with no words ticked (agreed 29 October 2026). The package keeps `lecture-archive`'s suggestion of which words were recited, but the app neither shows it nor pre-ticks it.
@@ -174,6 +176,15 @@ P11 does not yet let a version drop a stop or shift one's times, although "Versi
 | A7 | Typed text, notes and typed references are in Unicode NFC. |
 | A8 | No record is earlier than its package's publishing time. |
 | A9 | `spoken_language`, when given, is not the stop's own language: it is a correction. `mixed` is allowed on any stop, because no stop is labelled `mixed`. |
+| A10 | `spoken_language: not-sure` is given only on a stop labelled `unknown`. |
+
+**When a stop is complete** (since answers 1.2). This rule refuses nothing: an answer that does
+not meet it is still valid. It says which stops count as done, for the app's progress and for
+`lecture-archive`'s results. `scripts/review_contract.py` gives it as `stop_complete`.
+
+| Rule | What it requires |
+|---|---|
+| D1 | A stop is complete when the app's list gives it the state `answered`, `checked` or `settled` and, if the stop is labelled `unknown`, the record it names carries `spoken_language` (any value, `not-sure` included). A record whose answer is `not-lecturer` needs none. A stop with a language label needs no `spoken_language`. |
 
 **Answers that count** (checked against the package and the answers file)
 
@@ -191,7 +202,7 @@ P11 does not yet let a version drop a stop or shift one's times, although "Versi
 |---|---|
 | R1 | `applied` lists exactly the records the app's list names whose answer gives text or a marking. The package, answers and list hashes match. |
 
-Every rule is checked against the examples, but only P1, P4, P11, A1, A3, C2 and C3 have their own invalid example so far. `tests/review_contract/` breaks each of the others once, in memory, on a copy of the valid example.
+Every rule is checked against the examples, but only P1, P4, P11, A1, A3, A10, C2 and C3 have their own invalid example so far. `tests/review_contract/` breaks each of the others once, in memory, on a copy of the valid example.
 
 ## Versioning
 
@@ -252,7 +263,28 @@ For `review-assistance` to take into its pinned copy:
     - `scripts/review_contract.py` reads answers up to 1.1 and results up to 0.2, and refuses anything newer.
     - Two examples: `valid/answer-mixed-language.json` and `invalid/answer-mixed-in-version-1-0.json`.
 
-The examples from the draft are unchanged, byte for byte. The two in item 9 and the two in item 10 are new.
+11. **Answers 1.2: `not-sure`, and when a stop is complete** (8 December 2026, Mukul). The
+    value only adds, so every record published before stays valid. Rule D1 makes no record
+    invalid; it changes which stops count as complete.
+    - `review-answers.schema.json`: `spoken_language` gains `not-sure`. A record that says it
+      must name answers 1.2 or later; the schema checks this.
+    - A10: `not-sure` only on a stop labelled `unknown`. The app's menu offers "Not sure" only
+      there. Allowing it on other stops later would only add, a minor version.
+    - D1: on a stop labelled `unknown` the answer that counts completes the stop only with a
+      `spoken_language`; `not-lecturer` is exempt. The 1.0 and 1.1 records already exported
+      are read by the same rule, so a stop answered without a language before 1.2 is incomplete
+      until its reviewer answers it again.
+    - Results are unchanged: a stop heard as `not-sure` stays under `unknown`.
+    - `scripts/review_contract.py` reads answers up to 1.2 and gives D1 as `stop_complete`.
+    - Six examples: [version 3 of the example package](examples/valid/package-bg-3-37-brisbane-v3.json),
+      which adds one stop labelled `unknown` (#0179) so that the answers have one to answer;
+      `valid/answer-not-sure-of-language.json`, `valid/answer-unknown-stop-without-language.json`
+      and `valid/answer-not-lecturer-without-language.json`, whose index entries say whether each
+      completes its stop (`completes_its_stop`); `invalid/answer-not-sure-on-a-labelled-stop.json`
+      (A10) and `invalid/answer-not-sure-in-version-1-1.json` (schema).
+
+The examples from the draft are unchanged, byte for byte. The two in item 9, the two in item 10
+and the six in item 11 are new.
 
 **Proposed, not made, because they need Mukul or the app:**
 
