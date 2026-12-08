@@ -26,8 +26,9 @@ strip at the top, and under it the lecture runs as text, a stretch at a time, ea
 in an outline that opens the stop. Dragging across the strip (plotly's own select mode, across
 only) chooses the stretch, up to `views.LONGEST`. The page's address holds the view
 (`/lecture?lecture=<key>&marks=published&from=4:10&to=6:12`), so a link or a reload opens the
-same place; each move adds a step to the browser's history. While the stop panel is open the
-page keeps clear of it, strip included.
+same place. Only another lecture adds a step to the browser's history; a move inside the
+lecture replaces the step (`views.history_step`). While the stop panel is open the page keeps
+clear of it, strip included.
 """
 
 import argparse
@@ -792,6 +793,10 @@ def build(tables, checked: int):
                          html.Button("Later ›", id="lecture-later", n_clicks=0,
                                      className="step")]),
             dcc.Store(id="lecture-window", data={part: view[part] for part in (*VIEW, "note")}),
+            # Empty on purpose, and said so: when Back makes this page again, a store given no
+            # data takes back the value it held, and the last history step would be written
+            # again over the one Back went to.
+            dcc.Store(id="lecture-address", data=None),
         ], className="lecture-page")
 
     def text_key():
@@ -870,15 +875,33 @@ def build(tables, checked: int):
         view["note"] = note
         return view
 
-    # The address follows the view. Each move adds a step to the browser's history, as a page of
-    # a list does. An address that already asks for the view shown is left as it is: a bare
-    # `/lecture`, or one with a part the page refused, until the view moves.
-    @app.callback(Output("url", "search"), Input("lecture-window", "data"),
+    # The address follows the view (`views.history_step`). Only another lecture adds a step to
+    # the browser's history; a drag, Earlier and Later, a dot and the switch replace it, so Back
+    # goes to the lecture before (Mukul, 9 December). An address that already asks for the view
+    # shown is left as it is: a bare `/lecture`, or one with a part the page refused, until the
+    # view moves.
+    @app.callback(Output("lecture-address", "data"), Input("lecture-window", "data"),
                   State("url", "search"), prevent_initial_call=True)
     def address_follows(view, search):
-        if same_view(views.view_from_address(tables, search), view):
-            return no_update
-        return views.address(view)
+        return views.history_step(tables, search, view) or no_update
+
+    # dcc.Location only ever adds a step when a callback writes it, so the history is written
+    # here, in the browser. The same query then goes to `url`: it already matches the browser's
+    # address, so dcc.Location adds nothing, and `route` sees the view it shows.
+    app.clientside_callback(
+        """function (step) {
+            if (!step) {
+                return window.dash_clientside.no_update;
+            }
+            var url = window.location.pathname + step.search + window.location.hash;
+            if (step.add) {
+                window.history.pushState({}, "", url);
+            } else {
+                window.history.replaceState(window.history.state, "", url);
+            }
+            return step.search;
+        }""",
+        Output("url", "search"), Input("lecture-address", "data"), prevent_initial_call=True)
 
     @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
                   Output("tape-key", "children"), Input("lecture-window", "data"))

@@ -1650,10 +1650,12 @@ gone: the address now follows the view.
   unknown lecture (its `from` and `to` are then dropped), unknown marks, a time that is not one
   (`"abc"`, `"4:61"`), a start past the end, an end before the start. An address the page refused
   stays as it was typed until the view moves.
-- A link or a reload opens the same view. Each move adds a step to the browser's history (Dash's
-  `dcc.Location` always adds one when a callback writes it), so Back returns to the view before.
+- A link or a reload opens the same view. **Only another lecture adds a step to the browser's
+  history**; a drag, Earlier and Later, a dot and the switch replace the step, so Back goes to
+  the lecture before (Mukul's decision, after this slice's first commit; see "History steps"
+  below).
 - **Two callbacks, on purpose.** `lecture_moved` writes the view into the `lecture-window`
-  store, and `address_follows` writes the address from it. Dash runs a callback whose output is
+  store, and `address_follows` works out the address from it. Dash runs a callback whose output is
   outside the page when the page appears. Its "no change" then held back the strip and the text,
   which wait on the view, and the first try loaded an empty page.
 
@@ -1718,11 +1720,34 @@ last changes.
 | With the panel open, the right part of the strip lay under it | The page narrows beside the open panel |
 | The cut note sat under ten minutes of text, about 2,000 px down | It sits above the text |
 
+**History steps, at Mukul's word (9 December).** As first committed, every move added a step,
+so Back walked through each drag and click. Mukul: "Replace the current history step for drags,
+Earlier/Later, dot clicks and the switch. Add a new step only when the lecture changes."
+
+- `views.history_step` decides: nothing when the address already asks for the view, else the
+  new query and whether it adds a step, which it does only for another lecture. A bare
+  `/lecture`, or one naming a lecture the tables lack, is replaced by the first move in the
+  lecture it showed.
+- `dcc.Location` can only add steps when a callback writes it, so `address_follows` puts the step
+  in a `lecture-address` store, and a few lines of clientside JavaScript call
+  `history.replaceState` or `history.pushState`. They then give the same query to `url`;
+  as it already matches the browser's address, `dcc.Location` adds nothing.
+- **Found in Chrome and fixed:** Back to the lecture before landed there and was at once pushed
+  forward again. Back makes the page again, and Dash keeps the same `dcc.Store` when the page
+  has the same shape; a store the new page gives no data then takes back the value it held
+  (`componentDidUpdate` in `dcc.Store`), so the last step was written again. The page now gives
+  `lecture-address` an explicit `None`. Seen with every history call and popstate logged.
+- **Checked in Chrome on 8061:** from the Lectures page's link (adds a step), the switch, Later,
+  a drag and a dot click each replaced the step and the history's length stayed put; picking
+  BG 3.37 added one; Later there replaced it. Back went to Arrival class at its last view
+  (published, 2:00 to 4:00) with no history written; Forward came back to BG 3.37 at 2:00 to
+  4:00; Back twice reached the Lectures page; a move after Forward replaced again. No console
+  errors.
+- **Test:** one, written first and seen failing (`history_step` did not exist): a stretch move
+  and the switch replace, another lecture adds, and a bare or refused address is replaced.
+
 **Limits.**
 
-- **Every move is a step in the history**, so Back walks through each drag and click. Replacing
-  the step instead would take a line of our own JavaScript. It is Mukul's to decide, and it was
-  not done.
 - **The two click failures above are not explained.**
 - **The cut note is not in the address.** A reload of a cut stretch shows the stretch without
   the note.
@@ -1732,7 +1757,8 @@ last changes.
 - **Typing in the lecture picker's search box** is still not checked (2n).
 - The callbacks and the select mode have no automated test. They were checked in Chrome only.
 
-**Tests:** 77 in `tests/eval_app`, the 70 before and 7 new, written first. The first run of the 9
+**Tests:** 78 in `tests/eval_app`: the 70 before, 7 new with the slice and 1 with the history
+steps, all written first. The first run of the 9
 `Stretch` and `Address` tests had 7 errors and 1 failure, because the functions did not exist.
 
 - 3 new in `Stretch`: `step`, `dragged`, and the cut of a long drag. The two older ones gained
@@ -1747,7 +1773,7 @@ last changes.
 
 **Manual check.**
 
-1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 77 tests, OK.
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 78 tests, OK.
 2. Start the app: `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8061`.
 3. Open `http://127.0.0.1:8061/lecture?lecture=bg-3-37-the-duty-of-a-human-being-brisbane&from=40:00&to=42:00`.
    The text shows 40:00 to 42:00, and the blue band sits there on the strip.
@@ -1755,7 +1781,8 @@ last changes.
    move to about 9:57 to 14:01.
 5. Click the dot near minute 45. The panel opens and the strip narrows beside it. Click the
    rightmost dot, near minute 58: its stop opens without the panel closing.
-6. Press Back: the view before returns. Reload: the same view.
+6. Reload: the same view. Pick another lecture, press Later, then Back: you are back in BG 3.37
+   where you left it, not one move earlier.
 7. Drag from minute 5 to minute 50. The text runs 5:00 to 15:00, with a note above it saying
    why.
 8. Open `http://127.0.0.1:8061/lecture?lecture=nowhere&from=abc`. A red note names the lecture

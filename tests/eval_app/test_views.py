@@ -1183,6 +1183,28 @@ class Address(Folder):
         found = self.view(f"?lecture={LECTURE}&from=16:00&to=20:00")
         self.assertEqual((found["start"], found["end"], found["refusal"]), (960, 1000.5, None))
 
+    def test_only_another_lecture_adds_a_step_to_the_history(self):
+        """Mukul, 9 December: a drag, Earlier and Later, a dot and the switch replace the
+        history's step; only another lecture adds one, so Back goes to the lecture before."""
+        def step(search, view):
+            return views.history_step(self.tables, search, view, clips=self.clips)
+
+        here = {"lecture": LECTURE, "marks": "elevenlabs", "start": 240, "end": 360}
+        search = views.address(here)
+        self.assertIsNone(step(search, here))
+        for moved in (dict(here, start=0, end=120), dict(here, start=60, end=660),
+                      dict(here, marks="published")):
+            self.assertEqual(step(search, moved), {"search": views.address(moved), "add": False})
+        other = {"lecture": QUIET, "marks": "elevenlabs", "start": 0, "end": 60}
+        self.assertEqual(step(search, other), {"search": views.address(other), "add": True})
+        # A bare address, or one naming a lecture the tables lack, shows the first lecture:
+        # moving in it replaces the address.
+        for bare in ("", "?lecture=nowhere"):
+            shown = self.view(bare)
+            moved = {"lecture": shown["lecture"], "marks": "elevenlabs", "start": 120,
+                     "end": 240}
+            self.assertEqual(step(bare, moved), {"search": views.address(moved), "add": False})
+
     def test_a_stretch_longer_than_the_text_shows_at_once_is_cut_and_says_so(self):
         found = self.view(f"?lecture={LECTURE}&from=1:00&to=15:00")
         self.assertEqual((found["start"], found["end"]), (60, 60 + views.LONGEST))

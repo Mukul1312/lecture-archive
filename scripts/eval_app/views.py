@@ -1882,6 +1882,20 @@ def view_from_address(tables: Tables, search: str, clips: Path = CLIPS) -> dict:
             "refusal": " ".join(refused) or None}
 
 
+def history_step(tables: Tables, search: str, view: dict, clips: Path = CLIPS) -> dict | None:
+    """How the address follows the view the page has moved to: None when the address `search`
+    already asks for it, else the new query and whether it `add`s a step to the browser's history.
+
+    Only another lecture adds one (Mukul, 9 December 2026). A drag, Earlier and Later, a dot and
+    the switch replace the step, so Back goes to the lecture before instead of through every
+    move. The lecture an address shows is the one compared, so a bare address, or one naming a
+    lecture the tables lack, is replaced by the first move in the lecture it showed."""
+    shown = view_from_address(tables, search, clips)
+    if all(shown[part] == view[part] for part in ("lecture", "marks", "start", "end")):
+        return None
+    return {"search": address(view), "add": shown["lecture"] != view["lecture"]}
+
+
 def text_runs(found: dict) -> list[dict]:
     """`lecture_text`'s items as the page draws them: consecutive words of the same stop or
     stops, or of no stop, in one run.
