@@ -102,6 +102,10 @@ lecture, and measure the corpus's real average length, which every cost figure m
   are 486 Sanskrit and 190 Bengali, and no system is best at both. **Corrects several earlier
   claims.** Itself corrected on 30 October 2026: 460 and 216, after the classifier was measured
   on text of known language.
+- [The first review answers (trial)](first-review-answers-2026-10-30.md) — one lecture, one
+  reviewer, never applied. The published text is deliberately edited, so the reviewer chose what
+  was said at 126 of 139 disagreements; about nine of them lose or change meaning, and one edit
+  made the published text wrong.
 - [Are the models wrong, or our reference?](who-is-wrong-adjudication-2026-09-23.md) — all 483
   remaining disagreements judged one at a time, with every claim against the reference put to
   a sceptic. **72% are genuinely the model's mistake.**
