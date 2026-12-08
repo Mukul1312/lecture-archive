@@ -288,6 +288,8 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
   `--count-unknown-as-heard`. The tables in `data/reference/review/eval/2026-12-07T161906Z/`
   were rebuilt with it on, on 8 December, from commit `e3774f1`: the manifest's rule
   `unknown_stops_counted_as_heard` is true, and the tables have 49 lecture rows in 7 languages.
+  A second run later that night from the discussion chat, at commit `be8cfd4`, gave the same
+  figures. No code changed between the two commits, and the manifest now names `be8cfd4`.
   A first rebuild from the discussion chat did not run, because `scripts/eval_tables.py` did
   not parse at 01:39 that night: an edit in the build chat had broken lines 96 to 98. It was
   repaired and committed within minutes. The switch is still off by default in the code;
@@ -298,6 +300,40 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
 **Still Mukul's to decide:**
 
 - Whether a "not the lecturer" answer is exempt from the language rule (31 of the 344).
+
+**The review app's side answered on 8 December, and it changes two things above.**
+
+- **Zero listening time does not prove a stop was not heard.** `clip_played_seconds` counts only
+  audio played while that stop is on screen, and a clip runs a few seconds either side of its
+  words, so the next stop is often heard in the clip before it. There is also a fault, not yet
+  fixed: after the app renews the audio link, no clip plays by itself for the rest of that visit.
+  By their count, answers with nothing played are 0.1 to 1.7% in the first 50 minutes of a
+  sitting and 3 to 13% after.
+- **Checked here on the 57, from the packages and the export:**
+
+    | The stop lies | The clip before it was played | It shows zero too |
+    |---|---:|---:|
+    | Inside the clip of the stop that reviewer answered just before | 26 | 11 |
+    | Within 10 s of that clip, not inside it | 13 | 5 |
+    | Elsewhere | 1 | 1 |
+
+    So 26 of the 57 were inside a clip the reviewer did play. For the other 31 no record shows
+    the audio was played. The app side's own counts (37 inside, 55 within 10 s) match these.
+- **So the never-played rule needs three classes, not two** (proposed here; Mukul's "yes" was
+  given before this was known, so it is his to confirm): played on its own screen in any of the
+  reviewer's answers; not played there but inside a neighbouring clip that reviewer played,
+  counted and marked so; neither, kept out of the figures and sent back. The build should also
+  check that enough of the neighbouring clip was played to reach the stop.
+- **The app never required playing before saving.** Reading listening across all of a
+  reviewer's answers to a stop is confirmed as the right reading.
+- **"No language" is not always "forgot".** On an unknown stop the language menu offers "Not
+  sure", which saves no language, so "not sure" and "never given" look the same in the export.
+  The format has no value for it. Mukul asked, in that chat, for a value meaning "not sure of
+  the language". Without it, a reviewer who honestly cannot tell stays incomplete for ever. So
+  the format change in "To build" has two parts: that value, and the completeness rule. A stop
+  marked not sure would be complete and stay under `unknown` in the tables.
+- **On the app's side** the list and the nudge wait for Mukul's go-ahead there, and the progress
+  change waits for the format change here.
 
 ## 2d. Update, 8 December 2026: the clips, and how the rest is divided
 
@@ -348,6 +384,211 @@ Fresh 1 and Fresh 2 touch different files and may run at the same time. Section 
 (compulsory language) is its own chat and comes before Fresh 4. **Each chat adds its own
 section here with a small edit and never rewrites this file**: on 8 December one session's
 save dropped another's note.
+
+## 2e. Update, 8 December 2026: steps 0, 4 and 5 (Fresh 1)
+
+**Decided by Mukul, 8 December:** `.venv-eval` may be made with section 6's packages; NVIDIA's
+file may be kept under `third_party/`. Asked again once the file was read, because each went
+beyond the one changed line first agreed: the player plays **both channels** (as fetched it played
+their mean, measured on an arrival-address clip), and the stylesheet is **served from this
+machine** (as fetched it came from `cdn.jsdelivr.net`, against rule 9). He chose both. Later the
+same day, a third: the stops table **sorts and filters columns with empty values** (as fetched,
+sorting `folded_letter_errors`, `near_indic`, `confidence_min` or `published` answered HTTP 500
+and the table silently stayed as it was). All in `third_party/speech_data_explorer/PROVENANCE.md`.
+
+**Step 0, section 10's questions answered:**
+
+| Question | Answer, 8 December |
+|---|---|
+| May `.venv-eval` be made? | Yes. Made from Python 3.11.4, holding section 6's packages less boto3 and braceexpand (only its S3 paths use them): dash 4.5.2, dash_bootstrap_components 2.0.4, kaldialign 0.12.0, librosa 0.11.0, numpy 2.4.6, pandas 3.1.2, plotly 7.2.0 |
+| Does `kaldialign` install? | Yes, from a wheel |
+| Does `meeteval` build? | **No.** See step 5 |
+| Do the listening copies match? | Yes: all ten hash to their `clips.json`, as in 2d. Cc. Ādi 7.108-109 is the one mono lecture |
+| Does the explorer start on ten rows? | Yes, listening on 127.0.0.1 only, its page naming no outside address |
+| A newer export? | No: `2026-12-07T161906Z` is still the newest in the bucket |
+
+**Step 4 is built; tests pass (7, in `.venv`); nothing committed.**
+
+- `third_party/speech_data_explorer/`: the file at NeMo commit `db3dce2031bd`, its Apache-2.0
+  licence, Bootstrap 5.3.6's stylesheet and MIT licence, and `PROVENANCE.md`, which lists every
+  changed line and the hashes before and after.
+- `scripts/eval_export_sde.py` (`.venv`) writes `sde/` inside the tables folder.
+  `scripts/eval_sde.py` (`.venv-eval`) starts the explorer, prints what its screen does not
+  say, and refuses a file whose hash is not the recorded one.
+
+```
+.venv/Scripts/python.exe -m scripts.eval_export_sde
+.venv-eval/Scripts/python.exe -m scripts.eval_sde                  # http://127.0.0.1:8050/
+.venv-eval/Scripts/python.exe -m scripts.eval_sde --no-reference
+```
+
+**Where it differs from section 6 as written:**
+
+- **Two files, split by reference text, not by answer.** 1,155 stops have a settled text with no
+  words: 795 "not the lecturer", and **360 of the lecturer's stops where the reviewer settled no
+  words**, every ElevenLabs word there invented. Both go to `no-reference.json` with
+  `why_no_reference`; it opens with `--no-reference`.
+- Names: `strict_wrong`, `strict_missing`, `strict_extra` for section 6's `our_wrong` and the
+  rest, because they forgive nothing (rule 6); `folded_letter_errors` for `letter_errors`.
+  `language` is the stop's `counted_as`; `package_language`, `trial_answer`, `counts_in`,
+  `published_present` and `words_start_in_clip` are added.
+- `pred_text_published` is empty at the 1,010 rows whose stop has no published words, so the
+  explorer counts them missing from the published text where the tables count nothing.
+- Section 6's "no per-row audio offset" is wrong at that commit: it reads `offset` (lines 2750,
+  2870). One clip per stop is still the right input: an offset loads the whole lecture per click.
+
+**Measured on export `2026-12-07T161906Z`:**
+
+- 9,764 stops: 7,948 in `manifest.json`, 1,155 in `no-reference.json`, 660 settle no text (624
+  open, 34 needing a decision, 2 verse answers), 1 verse check with no ElevenLabs version.
+- The explorer's own `kaldialign` count of `text` against `pred_text` equals
+  `strict_wrong + strict_missing + strict_extra` on all 7,948 rows. No row holds an id.
+- Through the page's own callbacks on 127.0.0.1: filtering `{language} = sanskrit`, `bengali` and
+  `english` returns only that language (80, 14 and 668 pages of ten); selecting a row sends its
+  clip as two channels at 44.1 kHz, sample for sample the FLAC. Playback in a browser was not
+  seen from this chat (the browser extension was not connected).
+- **Its summary WER pools every row across languages**, which rules 1 and 4 forbid as a
+  figure. The vendored file still shows it; the launcher's note says to read it as a count.
+
+**Step 5: MeetEval does not build here; its fallback is recorded and nothing more was done.**
+`pip install "meeteval[cli]"` in `.venv-eval` failed in 34 seconds: 0.4.3 is still source-only and
+its Cython extensions need "Microsoft Visual C++ 14.0 or greater", which this machine lacks (no
+`cl.exe`, no Visual Studio installer). `.venv-eval` was left unchanged. Section 7's fallbacks,
+in its order, with what is known of each:
+
+1. The in-browser notebook at <https://fgnt.github.io/meeteval_viz/>: not checked. It may be used
+   only once it is shown to send nothing out.
+2. The Linux subsystem: present, but with no distribution installed, and WSL2 cannot start
+   because virtualisation is off in the firmware. A WSL1 distribution, or turning virtualisation
+   on, is a change to this machine and Mukul's to make.
+3. The tape view in our own Errors page (slice 7, Fresh 3). Needs nothing installed.
+
+Microsoft's C++ Build Tools would make (or not) the native build; a multi-gigabyte install, not
+tried. `scripts/eval_export_meeteval.py` is not written.
+
+## 2f. Update, 8 December 2026: step 8, the estimator (Fresh 2)
+
+**Built, tests passing, nothing committed:** `scripts/eval_estimate.py` (41 tests in
+`tests/eval_estimate/`). It runs in the existing `.venv` and reads the tables only.
+
+```
+.venv/Scripts/python.exe -m scripts.eval_estimate data/reference/review/eval/2026-12-07T161906Z --owner-trial count --claim these-lectures
+.venv/Scripts/python.exe -m scripts.eval_estimate --check-interval
+```
+
+It writes `estimate.json` beside the tables (`eval-estimate/0.1`), naming `stops.jsonl`,
+`lectures.jsonl` and `manifest.json` by their hash; `languages.json` is not read. It refuses to
+write over an estimate made from other tables, decisions or code without `--replace`. The
+module's first lines are the reference for the method.
+
+**Mukul's decisions, asked and answered in this chat on 8 December:**
+
+- Count a stop labelled `unknown` under the language its reviewer heard: **yes** (as in 2c).
+- The trial accounts are `mukul` and `mukul-dualite`: **yes.** `TRIAL_IDS_CONFIRMED` in
+  `scripts/eval_tables.py` is still False and the tables' manifest still says so; changing it
+  changes that file's hash, so it is left to whoever next rebuilds the tables.
+- His own trial answers count for measuring: **yes.** 7,632 of the 23,611 English words in the
+  figure rest on them.
+- The first claim is about **these ten lectures**, not the archive. Asked for the archive, the
+  estimator gives no rate and says the lectures were not a random draw.
+
+**The method, in four lines.** The rate is total errors over total words, added up over lectures;
+an error is the import's `el_errors`. Only `counts_in = lecturer` stops feed it. The interval
+takes the lecture as the unit: the spread comes from leaving each lecture out in turn, with a t
+value on lectures minus one, worked on the logarithm of the rate. No rate under 100 words; no
+interval under 3 lectures (a choice, not a measured cliff).
+
+**The interval on made-up lectures whose true rate is set** (2,000 sets a row; the table is in
+every `estimate.json`). It claims 95% and held the true rate 91.4 to 94.7% of the time, lowest
+where lectures are tiny and unequal. Without the logarithm: 89.0 to 94.4%. The usual interval
+that takes the word as the unit: 18 to 45%.
+
+**Lectures answered in part count for the words heard and are not scaled up.** Measured, and not
+as assumed: two have an unheard end (Cc. Ādi 3.19-21 answered to minute 28 of 41, 7.108-109 to
+minute 14 of 22), and two have holes only (4.231-233, 9 of 619 stops; the evening darshan, 2 of
+1,687). On the six whole lectures the first 65% of the tape ran from 1.0 point under to 2.4
+points over the whole lecture's English rate, so a first part is not the lecture.
+
+**Figures, export `2026-12-07T161906Z` (a TRIAL export), ElevenLabs against what was said:**
+
+| Language | Rate | Interval | Errors / words | Lectures | Share of the lectures' words in the figure | If "both are right" errors are taken off |
+|---|---|---|---|---|---|---|
+| English | 5.68% | 3.36 to 9.58% | 1,340 / 23,611 | 10 | 79.9% | 4.99% (162 errors) |
+| Sanskrit | 29.63% | 23.11 to 38.00% | 534 / 1,802 | 9 | 55.7% | 22.64% (126 errors) |
+| Bengali | 22.38% | 15.03 to 33.34% | 154 / 688 | 9 | 86.6% | 21.66% (5 errors) |
+
+Whole lectures only: English 4.27% (6 lectures), Sanskrit 26.78% (5), Bengali 20.64% (5). Odia
+(44 words) and `other` (2) have too few words; `mixed` (350 words) and `unknown` (1,133) get
+counts and no rate. Sanskrit and Bengali carry no pass mark. English without the evening
+darshan is 4.66%: that one lecture, answered by one reviewer, moves the figure a full point.
+
+**Found by reading the stops, and not settled:**
+
+- **"Both are right" is charged to ElevenLabs.** The import settles such a stop as the published
+  words, so `Chaitanya` for `Caitanya` is an error although its reviewer accepted it. The figure
+  keeps the import's count (rule 6); the last column above is the labelled second count. Which
+  is the rate is Mukul's decision, the same one as "which spellings count as equal".
+- 35 typed fixes are longer than the 12 words a stop may hold (127 errors, all languages; 31 by
+  one reviewer). A fix that runs into the next stop's words charges ElevenLabs twice. Not measured.
+- One trial answer is a note typed into the answer box (Cc. Ādi 9.46, stop 0046).
+
+**Columns the tables do not have, which the estimator needs or should have:**
+
+1. Each stop's chance of being asked, or one field per lecture saying whether every agreed piece
+   was asked. All ten packages ask every piece, so no weight is needed today; the estimator
+   refuses a lecture whose stop counts look like a sampling package, from the kinds alone.
+2. Whether a stop was heard at all (2c). Such stops are in the figures today.
+3. Why a published word is in no stop. `review_package.unasked_agreed` knows; the tables hold
+   only the count (4,455 English words, 15%).
+
+**Not built:** no screen shows the figure (Fresh 3). `languages.json` still says "estimator not
+built", because the tables' columns were not to change in this chat.
+
+## 2g. Update, 8 December 2026: Fresh 3 and section 2c run side by side, each in a worktree
+
+**Decided by Mukul, 8 December:** Fresh 3 (chat A) and section 2c (chat B) run at the same time,
+each in its own git worktree. Then a half-finished edit in one cannot break the other's tests (as
+`eval_tables.py` was broken at 01:39 that night), and one chat's commit cannot sweep up the
+other's files. Fresh 4 waits for both. Fresh 1 and Fresh 2 are committed (`927adcf`, `23e755b`).
+
+| Chat | Folder | Branch | Work |
+|---|---|---|---|
+| A | `C:\Users\Mukul\code\personal-projects\lecture-archive-eval-app` | `eval-app` | Steps 6 and 7: Overview, Lectures, Stops, Errors |
+| B | `C:\Users\Mukul\code\personal-projects\lecture-archive-language` | `compulsory-language` | Section 2c: the format change, then the import and the tables |
+
+Both branch from `import-counts-only-what-was-heard` at the commit that adds this section, and
+merge back into it, A first.
+
+**What a worktree lacks, and how it is given it.** Git ignores `data/reference/` and the
+environments, so a new worktree has neither. Directory junctions supply them (no administrator
+rights needed):
+
+- Both: `.venv` and `.venv-eval` are junctions to the main checkout's. Run
+  `python -m scripts.<name>` from the worktree's own folder, so that its own code is imported.
+- A: `data/reference` is one junction to the main checkout's. A reads the tables, `estimate.json`
+  and the clips, and writes nothing there.
+- B: `data/reference` is a real folder. Every folder in it except `review` is a junction; the
+  loose files at its top are bake-off material the review code does not read, and are left out.
+  `review` is a copy (about 80 MB) except `review/clips`, which is a junction. So B can rebuild
+  the tables in its own `review/eval/` without touching what A reads. The main checkout's tables
+  are rebuilt only after B merges.
+- Neither has the original lecture audio or the untracked lecture folders under `data/lectures/`.
+  Only `eval_clips` reads them, and the clips are already cut.
+
+**Rules for both chats:**
+
+- Commit only your own files, by name. Never `git add -A`.
+- Never run `git clean -x` and never delete a junction's contents: the target is the main
+  checkout's data. When a worktree is finished, remove its junctions first (`cmd /c rmdir <link>`
+  removes the link, not its target), then `git worktree remove`.
+- Record your work in this file with a small edit, never a rewrite: A as a new section after this
+  one, B inside section 2c under a heading of its own. The two then merge without a conflict.
+- Do not push without Mukul's word.
+
+**Chat B opens by asking Mukul the two questions section 2c leaves his:** the three classes for a
+stop nobody played (his "yes" came before 26 of the 57 were found inside a neighbouring clip the
+reviewer did play), and whether a "not the lecturer" answer is exempt from the language rule (31
+of the 344). The "not sure of the language" value he asked for is part of the format change.
 
 ## 3. Rules that bind this work
 
