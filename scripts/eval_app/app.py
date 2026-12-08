@@ -34,6 +34,12 @@ only) chooses the stretch, up to `views.LONGEST`. The page's address holds the v
 same place. Only another lecture adds a step to the browser's history; a move inside the
 lecture replaces the step (`views.history_step`). While the stop panel is open the page keeps
 clear of it, strip included.
+
+Over the text a player plays the whole lecture (plan 2q): the reviewers' listening copy, served
+from `/audio/<lecture>.mp3` once its SHA-256 is the one the package names, never the archive's
+original, which browsers seek seconds off (`views.lecture_audio`). What it is saying is outlined
+in the text and marked by a line on the strip, at the times the text carries and no others; the
+text turns with it, and moving the stretch moves it to the stretch's start (`assets/listen.js`).
 """
 
 import argparse
@@ -100,6 +106,17 @@ def build(tables, checked: int):
         except views.Refused as refusal:
             return Response(str(refusal), status=404, mimetype="text/plain")
         return send_file(path, mimetype="audio/flac", conditional=True, max_age=0)
+
+    # The whole lecture, for the Lecture page's player: the listening copy whose SHA-256 the
+    # package names, never the original (`views.lecture_audio`). `conditional` answers the
+    # range requests a jump makes.
+    @server.route("/audio/<lecture>.mp3")
+    def lecture_audio(lecture):
+        try:
+            found = views.lecture_audio(tables, lecture)
+        except views.Refused as refusal:
+            return Response(str(refusal), status=404, mimetype="text/plain")
+        return send_file(found["path"], mimetype="audio/mpeg", conditional=True, max_age=0)
 
     # The tables do not change while the app runs, so each page's content is worked out once.
     overview = lru_cache(None)(lambda: views.overview(tables))
@@ -860,7 +877,10 @@ def build(tables, checked: int):
                              "text's errors marked. The strip shows the whole lecture; drag "
                              "across it to choose the stretch the text shows, up to "
                              f"{views.LONGEST / 60:.0f} minutes. Click a stop's words, or its "
-                             "dot on the strip, to open it on the right. The page's address "
+                             "dot on the strip, to open it on the right. The player over the "
+                             "text plays the whole lecture: what it is saying is outlined in the "
+                             "text and marked on the strip, and the text turns with it. Moving "
+                             "the stretch moves the player to its start. The page's address "
                              "keeps the lecture, the switch and the stretch, so a link or a "
                              "reload opens the same place.", className="lede")],
                      className="page-head"),
@@ -875,7 +895,11 @@ def build(tables, checked: int):
                 html.Span("Both set the strip and the text", className="count"),
             ], className="filters"),
             panel("Errors along the tape", html.Div(id="tape-summary"),
-                  dcc.Graph(id="tape-graph", config={"displayModeBar": False}),
+                  # The playhead is drawn over the strip by assets/listen.js, not by plotly:
+                  # redrawing the figure several times a second would fight the drag.
+                  html.Div([dcc.Graph(id="tape-graph", config={"displayModeBar": False}),
+                            html.Div(id="strip-playhead", className="playhead")],
+                           className="strip-wrap"),
                   html.Div(id="tape-key", className="legend"),
                   note="Each stop at its place in the lecture: the lecturer's stops by the "
                        "errors there of the text chosen above, in their language's colour. Lanes "
@@ -884,7 +908,7 @@ def build(tables, checked: int):
                        "answers. Drag across the strip to show that stretch below; click a dot "
                        "to open its stop and move the text to it.",
                   wide=True),
-            panel("What was said", html.Div(id="lecture-cut"),
+            panel("What was said", audio_bar(), html.Div(id="lecture-cut"),
                   html.Div(id="lecture-text", className="lecture-text"),
                   html.Div(id="lecture-notes"), text_key(), wide=True,
                   tools=[html.Button("‹ Earlier", id="lecture-earlier", n_clicks=0,
@@ -897,7 +921,25 @@ def build(tables, checked: int):
             # data takes back the value it held, and the last history step would be written
             # again over the one Back went to.
             dcc.Store(id="lecture-address", data=None),
+            # Where the player is when it leaves the stretch (assets/listen.js writes it); empty
+            # for the same reason as the address.
+            dcc.Store(id="lecture-playhead", data=None),
+            dcc.Store(id="lecture-listen", data=None),
         ], className="lecture-page")
+
+    def audio_bar():
+        """The whole lecture's player, held at the top of the text while it scrolls. What it is
+        saying is lit in the text and on the strip by assets/listen.js, which reads only the
+        times `views.text_runs` gives each word."""
+        return html.Div([
+            html.Audio(id="lecture-audio", controls=True, preload="metadata",
+                       className="lecture-player"),
+            html.Span(id="lecture-now", className="now"),
+            html.Button("Follow the voice", id="lecture-follow", hidden=True, className="step",
+                        title="Scrolling stopped the text following the voice; this brings it "
+                              "back"),
+            html.Span(id="lecture-audio-note", className="audio-note"),
+        ], id="lecture-audio-bar", className="audio-bar")
 
     def text_key():
         def item(sample, label):
@@ -919,6 +961,10 @@ def build(tables, checked: int):
                  "not counted, named where it starts"),
             item(html.Span("words", className="lt-run lt-stop lt-unsettled key-sample"),
                  "not settled: the transcript's words, unchecked"),
+            item(html.Span("words", className="lt-run lt-stop lt-said lt-now key-sample"),
+                 "the stop the player is in"),
+            item(html.Span("word", className="w-never lt-now key-sample"),
+                 "a word timed on its own, being played"),
         ], className="legend text-key")
 
     @app.callback(Output("lecture-title", "children"), Input("lecture-window", "data"))
@@ -928,19 +974,30 @@ def build(tables, checked: int):
     # The view, held in `lecture-window`. Earlier and Later step by the stretch's own length; a
     # drag across the strip (its range, in the strip's `selectedData`) chooses the stretch; a dot
     # outside the stretch moves it there, its length kept; another lecture starts at its
-    # beginning. Every output is on this page, so Dash keeps it from running when the page
-    # appears (an output elsewhere would make it run, and its "no change" would then hold back
-    # the strip and the text, which wait on the view).
+    # beginning; the player, once it leaves the stretch, turns it to where it is (`views.follow`).
+    # `by` says the player moved it, so the player is not sent back to the stretch's start, as it
+    # is after any other move that leaves it outside. Every output is on this page, so Dash keeps
+    # it from running when the page appears (an output elsewhere would make it run, and its "no
+    # change" would then hold back the strip and the text, which wait on the view).
     @app.callback(Output("lecture-window", "data"),
                   Input("lecture-earlier", "n_clicks"), Input("lecture-later", "n_clicks"),
                   Input("tape-graph", "clickData"), Input("tape-graph", "selectedData"),
                   Input("lecture-pick", "value"), Input("lecture-marks", "value"),
+                  Input("lecture-playhead", "data"),
                   State("lecture-window", "data"), prevent_initial_call=True)
-    def lecture_moved(_earlier, _later, click, selected, lecture, marks, view):
+    def lecture_moved(_earlier, _later, click, selected, lecture, marks, playhead, view):
         view = dict(view)
         seconds = tape_length(view["lecture"])
-        trigger, note = ctx.triggered_id, None
-        if trigger == "lecture-pick":
+        trigger, note, by = ctx.triggered_id, None, None
+        if trigger == "lecture-playhead":
+            if not playhead or playhead.get("lecture") != view["lecture"]:
+                return no_update
+            moved = views.follow(view["start"], view["end"], playhead["at"], seconds)
+            if moved == (view["start"], view["end"]):
+                return no_update
+            view["start"], view["end"] = moved
+            by = "player"
+        elif trigger == "lecture-pick":
             if lecture == view["lecture"]:
                 return no_update
             seconds = tape_length(lecture)
@@ -972,8 +1029,33 @@ def build(tables, checked: int):
                 return no_update
             view["start"], view["end"] = views.stretch_at(at, seconds,
                                                           view["end"] - view["start"])
-        view["note"] = note
+        view["note"], view["by"] = note, by
         return view
+
+    # The player's file follows the lecture; a lecture whose listening copy is refused gets no
+    # player, and the reason in its place. The file is set only when the lecture changes, so a
+    # move inside the lecture never reloads it.
+    @app.callback(Output("lecture-audio", "src"), Output("lecture-audio", "hidden"),
+                  Output("lecture-audio-note", "children"),
+                  Input("lecture-window", "data"), State("lecture-audio", "src"))
+    def player_file(view, src):
+        try:
+            found = views.lecture_audio(tables, view["lecture"])
+        except views.Refused as refusal:
+            return None, True, html.Span(f"No audio: {refusal}.", className="refusal inline")
+        wanted = f"/audio/{view['lecture']}.mp3"
+        return (no_update if src == wanted else wanted), False, tip("Which audio", found["help"],
+                                                                    "end")
+
+    # assets/listen.js keeps the player and the text together; it is told of every view here.
+    app.clientside_callback(
+        """function (view) {
+            if (window.lectureListen) {
+                window.lectureListen.view(view);
+            }
+            return window.dash_clientside.no_update;
+        }""",
+        Output("lecture-listen", "data"), Input("lecture-window", "data"))
 
     # The address follows the view (`views.history_step`). Only another lecture adds a step to
     # the browser's history; a drag, Earlier and Later, a dot and the switch replace it, so Back
@@ -1114,17 +1196,35 @@ def build(tables, checked: int):
                                                        className="note")
         return body, where, notes or None, low <= 0, high >= seconds, cut
 
+    def times(start, end):
+        """The times assets/listen.js lights an element over, as attributes; none when it has
+        no time (it is then never lit)."""
+        if start is None:
+            return {}
+        return {"data-start": f"{start:.3f}",
+                "data-end": f"{(end if end is not None else start):.3f}"}
+
     def text_children(runs):
         """Each run as an inline span, so a stop's words wrap with the sentence; a stop's run
-        is a button for the mouse and the keyboard (Enter, in assets/drawer.js)."""
+        is a button for the mouse and the keyboard (Enter, in assets/drawer.js).
+
+        The player lights a stop's run over its stop's times, and a word over its own times
+        where it has them (never-asked words, and an unsettled stop's transcript words). A
+        settled stop's words share their stop's times, so the run alone carries them."""
         out, seen = [], set()
         for n, run in enumerate(runs):
             words = []
             for i, word in enumerate(run["words"]):
                 if i:
                     words.append(" ")
+                own = (run["kind"] == "never-asked"
+                       or (word["start"], word["end"]) != (run["start"], run["end"]))
+                classes = " ".join(part for part in (f"w-{word['mark']}" if word["mark"] else "",
+                                                     "lt-word" if own and word["start"] is not None
+                                                     else "") if part)
                 words.append(html.Span(word["text"], title=word["title"],
-                                       className=f"w-{word['mark']}" if word["mark"] else None))
+                                       className=classes or None,
+                                       **(times(word["start"], word["end"]) if own else {})))
             if run["kind"] == "nothing-said":
                 words = [" "]
             head = []
@@ -1140,7 +1240,8 @@ def build(tables, checked: int):
                                                        title=run["title"], tabIndex=0,
                                                        role="button",
                                                        id={"type": "text-stop", "key": run["key"],
-                                                           "n": n}, n_clicks=0)]))
+                                                           "n": n}, n_clicks=0,
+                                                       **times(run["start"], run["end"]))]))
             else:
                 out.append(html.Span(head + [html.Span(words, className=classes)]))
             out.append(" ")

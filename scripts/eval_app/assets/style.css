@@ -1,7 +1,8 @@
 /* VOICE work: a monitoring console for one person checking a recogniser
    IDEA the review's own instrument panel: the figure, its interval, where the words went
-   PICTURE the interval chart on the Overview; the tape over the running text on Lecture; every
-           lecture's errors, language by language, on Errors
+   PICTURE the interval chart on the Overview; the tape over the running text on Lecture, with
+           the player's line on the tape and its words outlined in the text; every lecture's
+           errors, language by language, on Errors
    COLOUR page plane #f9f9f9, white panels, ink #191919, dark bar; languages blue, orange, aqua
    TYPE the system sans throughout, one family, four sizes
    LAYOUT bar and filters across the top, tiles in a row, two panels side by side, stop on the right
@@ -251,6 +252,24 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 /* Dash marks the chosen option `selected` and colours it itself; white wins here. */
 .switch .dash-options-list-option.selected,.switch .dash-options-list-option.selected *{color:#ffffff}
 .switch label:has(input:focus-visible){outline:2px solid #338ced;outline-offset:-2px}
+
+/* The whole lecture's player, held at the top of the text under the dark bar while the text
+   scrolls. What it is saying is lit in ink, the one colour no mark uses: a stop's run gets an ink
+   ring, a word timed on its own an ink bar under it. After the last timed word it waits, under a
+   grey bar, until the next begins (the read-along page's rule). The playhead on the strip is the
+   same ink. */
+.audio-bar{position:sticky;top:52px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 -16px 8px;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--grid)}
+.lecture-player{flex:1 1 300px;max-width:520px;min-width:240px;height:36px}
+.now{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.audio-note{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.refusal.inline{display:inline-block;margin:0}
+.lt-run.lt-now{box-shadow:0 0 0 2px var(--ink);border-color:var(--ink)}
+.lt-run.lt-wait{box-shadow:0 0 0 1px #9c9c9c}
+.lt-word.lt-now{box-shadow:inset 0 -3px 0 var(--ink);color:var(--ink)}
+.lt-word.lt-wait{box-shadow:inset 0 -2px 0 #b5b5b5}
+.key-sample.w-never.lt-now{box-shadow:inset 0 -3px 0 var(--ink)}
+.strip-wrap{position:relative}
+.playhead{display:none;position:absolute;width:2px;margin-left:-1px;background:var(--ink);pointer-events:none}
 
 /* The Lecture page stays clear of the stop panel while it is open, the strip as well as the text,
    so every dot can still be clicked; the strip redraws to the narrower width. 620px is the

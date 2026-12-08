@@ -45,6 +45,9 @@ REPO = Path(__file__).resolve().parents[2]
 EVAL = REPO / "data/reference/review/eval"
 CLIPS = REPO / "data/reference/review/clips"
 PACKAGES = REPO / "data/reference/review/packages"
+# The reviewers' listening copies, the files every clip was cut from (`scripts.eval_clips`; a test
+# holds the two equal, as that module needs packages .venv-eval does not have).
+LISTENING = REPO / "data/reference/read-along/audio"
 TABLES_FORMAT = "eval-tables/0.3"
 # Older tables these pages still open when given their folder, and what a reader must know of
 # each. The 0.2 tables of 7 December are kept for the figures the evidence page measured on them.
@@ -830,6 +833,45 @@ def clip(tables: Tables, lecture: str, stop: str, clips: Path = CLIPS) -> Path:
     if not path.is_file():
         raise Refused(f"{path} is listed in clips.json and is not on disk")
     return path
+
+
+def lecture_audio(tables: Tables, lecture: str, packages: Path = PACKAGES,
+                  listening: Path = LISTENING) -> dict:
+    """The whole lecture's audio for the Lecture page: the reviewers' listening copy, once its
+    SHA-256 is the one the package names; Refused otherwise, with the reason.
+
+    Never the original. The archive's MP3s are variable bit rate, and browsers seek in them
+    seconds short while reporting the time asked for: measured in Edge on a 61-minute lecture,
+    4.4 to 8.6 s (the read-along page, 12 October 2026). Every highlight after a jump would then
+    run ahead of the voice. The listening copies are constant bit rate, and landed within
+    0.04 s. Returns the `path`, its `seconds` as the package states them, and a `help` that says
+    which file plays and why."""
+    if lecture not in tables.titles:
+        raise Refused(f"no lecture {lecture} in these tables")
+    named = package(tables, lecture, packages)["audio"]
+    copy = named.get("listening_copy")
+    if copy is None:
+        why = named.get("listening_copy_missing") or "no reason given"
+        raise Refused(f"the package names no listening copy ({why}), and the original is not "
+                      "played instead: it is variable bit rate, which browsers seek seconds off")
+    path = listening / f"{lecture}.mp3"
+    if not path.is_file():
+        raise Refused(f"no file at {path}: the listening copy the package names "
+                      f"({copy['object']}) is not on this machine")
+    stat = path.stat()
+    cache = ("audio", lecture, path, stat.st_size, stat.st_mtime_ns)
+    if cache not in tables.transcripts:
+        tables.transcripts[cache] = sha256(path)
+    if tables.transcripts[cache] != copy["sha256"]:
+        raise Refused(f"{path} is not the listening copy the package names: its SHA-256 is not "
+                      "the package's")
+    return {"path": path, "seconds": copy["seconds"],
+            "help": ("The reviewers' listening copy, the file every clip was cut from, checked "
+                     "against the SHA-256 its package names. It is constant bit rate, so a jump "
+                     "lands where the player says; in the archive's original files browsers "
+                     "land seconds short. Words light up at the times the text carries: a "
+                     "settled stop's words have no times of their own and light together over "
+                     "the stop's, never-asked words at the transcript's.")}
 
 
 # ---- a stop's context: the package transcript around it ----------------------------------------
@@ -1789,6 +1831,17 @@ def step(start: float, end: float, seconds: float, direction: int) -> tuple[floa
     return stretch(start + direction * length, seconds, length)
 
 
+def follow(start: float, end: float, at: float, seconds: float) -> tuple[float, float]:
+    """The stretch that holds the playhead `at` while the lecture plays (slice 5): the same
+    stretch when it holds it, else the one of the same length that Earlier or Later would reach
+    it by, so the text turns a page at a time. A time at or past the tape's end is in the last."""
+    if start <= at < end:
+        return start, end
+    length = math.ceil(end - start)
+    pages = math.floor((min(at, seconds) - start) / length)
+    return stretch(start + pages * length, seconds, length)
+
+
 def dragged(low: float, high: float, seconds: float) -> dict | None:
     """The stretch dragged on the strip, from `low` to `high` seconds, out to whole seconds and
     cut to `LONGEST` from its start, with a `note` saying so. None when it has no width."""
@@ -1906,8 +1959,15 @@ def text_runs(found: dict) -> list[dict]:
     of its stop (`said`, `outside` the figure, `unsettled`, or `never-asked`); `flagged` and the
     `flags` it belongs to; `opens`, the name of a stretch outside the figure that starts at this
     run (none while the stretch goes on, whatever never-asked words lie between); `title`, its
-    stop's hover and notes; `words`, each with `text`, `mark` (a word mark, `never`, or None) and
-    `title`, which says how the word fared and which stop settled it."""
+    stop's hover and notes; `words`, each with `text`, `mark` (a word mark, `never`, or None),
+    `title`, which says how the word fared and which stop settled it, and `start` and `end`, the
+    times the audio's highlight lights it over (slice 5).
+
+    Those times are the text's own, never made up. A settled stop's words have none of their own
+    (a reviewer's text is not timed), so each carries its stop's; a word two stops settle carries
+    both stops' together; never-asked and unsettled words carry the transcript's, and a word with
+    no time there has none. A run's `start` and `end` are its stops' (or its words'), so a stop
+    where nothing was said still lights."""
     stops, flag_help = found["stops"], {flag["id"]: flag["help"] for flag in found["flags"]}
     runs: list[dict] = []
     stretch_name = COUNTS_IN["lecturer"]
@@ -1926,6 +1986,8 @@ def text_runs(found: dict) -> list[dict]:
                 stretch_name = counts_in
             runs.append({
                 "kind": kind, "stops": list(serials), "key": info[0]["key"] if info else None,
+                "start": min((one["start"] for one in info), default=None),
+                "end": max((one["end"] for one in info), default=None),
                 "state": ("never-asked" if not info else
                           "said" if counts_in == COUNTS_IN["lecturer"] else
                           "unsettled" if counts_in == COUNTS_IN[None] else "outside"),
@@ -1942,14 +2004,19 @@ def text_runs(found: dict) -> list[dict]:
         if kind == "nothing-said":
             run["title"] = f"{run['title']}\n{item['help']}"
             continue
+        start, end = item["start"], item["end"]
         if kind == "never-asked":
             mark = "never"
+            if start is not None:
+                run["start"] = start if run["start"] is None else min(run["start"], start)
+                run["end"] = max(run["end"] or start, end if end is not None else start)
         elif kind == "two-stops":
             fared = [entry["mark"] for entry in item["marks"]]
             mark = next((m for m in fared if m in ERRORS), fared[0] if fared else None)
+            start, end = run["start"], run["end"]
         else:
             mark = item["mark"]
-        run["words"].append({"text": item["text"], "mark": mark,
+        run["words"].append({"text": item["text"], "mark": mark, "start": start, "end": end,
                              "title": "\n\n".join([item["help"], *run["lines"]])})
     for run in runs:
         del run["lines"]

@@ -1006,6 +1006,7 @@ export `2026-12-07T161906Z`:
 - **E5, decision 6.** MeetEval's notebook does not run today: every cell fails in its kernel. It
   read no file, and its kernel's own traffic could not be watched.
 - **E6.** The listening copies are on disk for the five lectures on package version 2 only.
+  **Corrected in 2q:** all ten are on disk and match their packages' SHA-256.
 
 **Step 3 done, 8 December 2026: Mukul's decisions.** A decision sheet put each decision with
 its evidence, its choices and a recommendation. He reviewed it in Plannotator, approved it
@@ -1967,6 +1968,175 @@ still Step 4, slice 5 (2o).
 6. Look at Arrival class in the Bengali column: "8 in 31 words, too few words for a rate", no
    bar. The Lectures page says the same.
 7. Set the Language picker to Sanskrit. The tiles change and the grid does not.
+
+## 2q. Update, 9 December 2026: Step 4, slice 5, the whole lecture's audio (build chat)
+
+**Built, tests passing, checked in Chrome, committed and not pushed.**
+
+**What the page does now.** A player sits over the text on the Lecture page. It sticks under the
+page's header while the text scrolls, and it plays the whole lecture.
+
+- **Outlined in the text:** what the player is saying. A stop's run gets an ink ring, and a word
+  timed on its own (never asked) gets an ink underline.
+- **Marked on the strip:** a line at the player's position. It moves with the strip when the
+  stop panel narrows it and when the panel closes.
+- **The status beside the player** gives the time and the stops being said, as in
+  "40:03.3 · #0396, #1262". Stops overlap in time, so two can be lit at once.
+- **The highlight follows the read-along page's rule** (Mukul's choice there, 12 October). A word
+  is lit while the player is inside its times, and for 1.5 s after. Then it waits, shown as
+  waiting, until the next timed word starts, so it never claims the voice is still there.
+- **The text turns with the player.** Once the player leaves the stretch, the text shows the
+  stretch that holds it, at the same length (`views.follow`), and the address follows. In Chrome
+  the new text arrived about 0.5 to 1 s after the voice crossed the edge.
+- **A move by the reader moves the player.** Each of these sends the player to the stretch's
+  start: a drag, Earlier, Later, a dot outside the stretch, another lecture, a link or a reload.
+  A dot inside the stretch and the switch leave it where it is.
+- **One sound at a time.** Playing a stop's clip in the panel pauses the lecture, and the other
+  way round.
+- **Following the voice.** The page keeps the lit words in view only while the reader can see
+  them. Scroll away by any means (wheel, scroll bar, keyboard, or going up to work the strip) and
+  the page stays where it was put. "Follow the voice" then appears in the player's bar and
+  brings the words back. Nothing scrolls when the page loads.
+
+**Which audio: the listening copy, never the original.** `views.lecture_audio` checks the copy and
+`/audio/<lecture>.mp3` serves it.
+
+- **The copy:** `data/reference/read-along/audio/<lecture>.mp3`, constant bit rate, the file
+  every clip was cut from. A test holds `views.LISTENING` equal to `eval_clips.LISTENING`.
+- **It is served only once its SHA-256 is the one the package names.** The check is cached per
+  file size and modification time.
+- **Refused, with the reason.** The route answers 404 with it, and the player's bar shows it in
+  red, in these cases:
+  - the package names no listening copy;
+  - the file is not on this machine;
+  - its SHA-256 differs;
+  - the lecture is not in the tables.
+- **The original is never played instead.** It is variable bit rate, and browsers seek in it 4.4
+  to 8.6 s short (read-along measurement, Edge, 12 October).
+- **Range requests get 206** (Flask's `send_file(conditional=True)`), and `Cache-Control:
+  no-store`. Seen with curl: a 16-byte range of BG 3.37 came back as `206`, `audio/mpeg`,
+  `Content-Range: bytes 0-15/58385358`, and the bytes at offset 30,000,000 matched the file.
+- **Correction to E6 (2j):** the listening copies of **all ten lectures** are on disk, not five.
+  All ten match their packages' SHA-256, each checked in 0.05 to 0.23 s. Each copy's length is
+  the strip's tape.
+
+**Times: only the text's own, never made up** (`views.text_runs`, as `data-start` and
+`data-end`).
+
+- A settled stop's words have no times of their own, so its run lights as a whole over the
+  stop's times.
+- A never-asked word carries the transcript's time.
+- A word that two stops settle takes its run's times.
+- Over the ten lectures, 36,936 of the 37,063 words on the page carry a time. **127 have none
+  and never light.** No time ends before it starts or runs past the tape.
+
+**Timing, measured in Chrome (rule 8).** The question: does the audio heard match the
+position the player reports?
+
+- **Capture.** On BG 3.37, at 5:00, 25:00 and 50:00, the player's output was captured through a
+  Web Audio `MediaElementSource` and `ScriptProcessor`, in 1024-sample buffers at 48 kHz, with
+  `currentTime` read at each buffer. Each run lasted 4.5 s; a muted gain kept it silent.
+- **Reference.** ffmpeg decoded the same file from its start (output seeking, so no seek is
+  trusted), mono at 48 kHz.
+- **Match.** The 10 ms loudness envelopes were matched over the steady part of each run. Runs 2
+  and 3 stalled for about 0.2 s after the seek while the range arrived.
+- **Result.** The audio matched the file 45, 50 and 21 ms before the reported position.
+  Correlation was 0.992, 0.999 and 0.971; the best match more than 0.1 s away was 0.67 at most.
+- So in Chrome, **the player is where it says to within about 50 ms.** That is finer than the
+  text's times, and the same as Edge's 0.04 s in October.
+- The measurement's own resolution is one buffer (21 ms) plus the delay before the page's
+  thread reads the clock.
+- The script was kept in the scratchpad, which is not durable; the method above is enough to
+  rerun it.
+
+**Found in Chrome and fixed.**
+
+| Found | Fix |
+|---|---|
+| After a reload, the status read "no timed word here" and nothing was lit, if the text arrived after the audio was ready | A change to the text, or plotly drawing the strip again, triggers a fresh look on the next frame. The watcher sees the text and its times, never the marks, so marking cannot set it off |
+| While the lecture played, the page kept pulling the reader down to the text from the strip and the switch. A click meant for the lecture picker landed on a word and opened its stop | Following stops whenever the lit words are out of sight (below) |
+| An unknown lecture's refusal read "the tables give nowhere the package versions [], not one" | It names the lecture (test first) |
+
+The first version of following copied the read-along page's rule: stop following when the mouse
+wheel turns. That page is text only. Here the strip and the controls sit above the text, and
+scrolling there by bar or keyboard never stopped it. The rule now in place is the usual one for
+transcript players and chat views: follow while the current item is in sight, and otherwise
+offer a button to jump back.
+
+**Checked in Chrome, on 8064, with the extension.** Each of these was done in the browser and
+seen working:
+
+- **Play.** From 40:00 the ring moved word by word (#0396 with #1262, then #0397).
+- **The turn at 42:00.** Played from 41:56.5, the text turned to 42:00 to 44:00 and the
+  address followed, with no jump in the audio.
+- **Moves by the reader.**
+  - Later went to 44:00 and Earlier back to 42:00, the player with them.
+  - A seek on the native bar to 14:20 turned the text to 14:00 to 16:00.
+  - A dot inside the band opened stop #0108 and left the player alone.
+  - A dot near 53 min (#0538) moved the text to 53:14 to 55:14, and the player with it.
+  - A drag from about 5 to 8 min gave 5:00 to 8:01, and the player went to 5:00.
+- **The strip's line with the panel open** read 14.586 min against the player's 14.587. After
+  the panel closed it read 15.164 against 15.165.
+- **The clip and the lecture pause each other**, both ways. Each case was run from both
+  paused, since a 6 s clip that ends looks the same as one that was paused.
+- **The switch** kept playing with no seek. Done from the top of the page, the page stayed at
+  the top.
+- **Following.**
+  - The voice jumped below the fold while in sight, and the page followed and centred it.
+  - Scrolled up to the strip, the page stayed put, and the text turned at 42:00 without
+    pulling it down.
+  - Scrolled past the voice, "Follow the voice" appeared, and pressing it brought the words
+    back to mid-screen.
+- **Another lecture** (Cc. Ādi 3.19-21) got its own file, paused at 0:00. Back returned BG 3.37's
+  file at 42:00.
+- **A reload** did not scroll the page.
+- **The console showed no errors** on the Lecture page or on Overview, Lectures, Stops and
+  Errors, each opened again.
+
+**Limits.**
+
+- **A settled stop lights as a whole.** Its words have no times of their own, so the ring
+  covers the stop, not the word.
+- **The turn is not instant.** For about 0.5 to 1 s after the voice leaves the stretch, the old
+  text is still shown (the round trip to the server).
+- **The timing was measured in one browser, on one lecture, at three points.**
+- **`listen.js` and the new callbacks have no automated test.** They were checked in Chrome
+  only.
+- **The refusal in the player's bar was not seen in Chrome.** Every lecture has its copy, so
+  only the route's 404 was seen (curl, an unknown lecture) and the refusals' wording is tested.
+- **Touch** was not checked.
+- **A narrow bar wraps.** With the panel open at about 1,400 px, "Which audio" moves to a second
+  line of the player's bar.
+
+**Tests:** 93 in `tests/eval_app`, the 86 before and 7 new, all written first and seen failing:
+
+- 1 in `LectureText`: each word carries the times the highlight follows;
+- 1 in `Stretch`: `follow`;
+- 5 in the new `LectureAudio`: served when the SHA-256 matches; refused when it does not; no
+  copy named, and no file; a package that is not the tables', and a lecture the tables lack; the
+  same folder as `eval_clips`.
+
+**Not done here:** nothing was written under `data/reference`, and nothing was pushed. 8061, 8062
+and 8063 were busy, so the app ran on 8064, and 8060 to 8063 were left alone.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 93 tests, OK.
+2. Start the app: `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8064`.
+3. Open `http://127.0.0.1:8064/lecture?lecture=bg-3-37-the-duty-of-a-human-being-brisbane&from=40:00&to=42:00`.
+   Scroll down to "What was said". The player reads 40:00 and a line sits at 40 on the strip.
+4. Press play. The ring moves through the text with the voice, and the status names the stop.
+5. Drag the player's own bar to near 41:55 and let it play. At 42:00 the text turns to 42:00 to
+   44:00 by itself.
+6. Press Earlier. The player goes back to 40:00.
+7. Scroll up to the strip while it plays. The page stays there. Scroll back down past the
+   voice: "Follow the voice" appears; press it.
+8. Click a dot far from the band. Its stop opens, and the player jumps to the new stretch. Play
+   the clip in the panel: the lecture pauses.
+
+**Next: slice 6,** lines joining words where the order differs, tried and kept only if they read
+better. Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and
+'Step 4'), then section 2k and every lettered section after it. Then do Step 4, slice 6 only."
 
 ## 3. Rules that bind this work
 

@@ -1,4 +1,5 @@
-/* The stop panel closes on a click outside it, on Escape, and on its x button.
+/* The stop panel closes on a click outside it, on Escape, and on its x button. A click on the
+   Lecture page's player does not close it.
 
    A click on something that opens a stop (a row of a stop list, the tape, a stop's words in the
    Lecture page's text) is left alone, so the panel moves straight to that stop instead of
@@ -33,8 +34,10 @@
     return !!(target.closest && target.closest(".lt-stop"));
   }
 
+  // The Lecture page's player is used while a stop is open: a click on it is not "outside".
   function outside(target) {
     return !inside(target, "drawer") && !opensAStop(target) &&
+      !inside(target, "lecture-audio-bar") &&
       !OPENERS.some(function (id) { return inside(target, id); });
   }
 

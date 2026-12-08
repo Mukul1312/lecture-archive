@@ -573,6 +573,76 @@ class Timing(Folder):
                          ["stop 0007 runs 0:30 to 0:32, past the end of the tape at 0:31"])
 
 
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class LectureAudio(Folder):
+    """The whole lecture's audio on the Lecture page (plan 2j, Step 4, slice 5): the reviewers'
+    listening copy, served only once its SHA-256 is the one the package names. Never the
+    original: browsers seek the archive's variable-bit-rate MP3s seconds short (the read-along
+    page, 12 October 2026), and the highlight would then run ahead of the voice (rule 8)."""
+
+    def setUp(self):
+        super().setUp()
+        self.listening = self.root / "listen"
+        self.listening.mkdir()
+        self.copy = self.listening / f"{LECTURE}.mp3"
+        self.copy.write_bytes(b"a constant-bit-rate copy")
+        self.packages = self.root / "packages"
+
+    def tables(self, listening_copy, **audio):
+        path = self.packages / LECTURE / "v2.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "audio": {"original": {"sha256": "c" * 64, "object": f"audio/{'c' * 64}.mp3"},
+                      "listening_copy": listening_copy, **audio},
+            "transcript": {"words": []}, "stops": []}), encoding="utf-8")
+        write_tables(self.folder, packages={f"{LECTURE}/v2.json": sha(path)})
+        return views.load(self.folder)
+
+    def named(self, digest=None):
+        return {"object": f"listen/{'c' * 64}-cbr128.mp3", "sha256": digest or sha(self.copy),
+                "seconds": 61.5}
+
+    def audio(self, tables):
+        return views.lecture_audio(tables, LECTURE, packages=self.packages,
+                                   listening=self.listening)
+
+    def test_the_listening_copy_is_served_once_its_sha256_is_the_packages(self):
+        found = self.audio(self.tables(self.named()))
+        self.assertEqual(found["path"], self.copy)
+        self.assertEqual(found["seconds"], 61.5)
+        self.assertIn("listening copy", found["help"])
+
+    def test_a_listening_copy_that_is_not_the_packages_is_refused(self):
+        tables = self.tables(self.named("0" * 64))
+        with self.assertRaisesRegex(views.Refused, "not the listening copy the package names"):
+            self.audio(tables)
+
+    def test_no_listening_copy_is_refused_and_the_original_is_never_played_instead(self):
+        tables = self.tables(None, listening_copy_missing="the copy was not made")
+        with self.assertRaisesRegex(views.Refused, "the copy was not made.*variable bit rate"):
+            self.audio(tables)
+        self.copy.unlink()
+        tables = self.tables(self.named("0" * 64))
+        with self.assertRaisesRegex(views.Refused, "no file at"):
+            self.audio(tables)
+
+    def test_a_package_that_is_not_the_tables_is_refused(self):
+        tables = self.tables(self.named())
+        with self.assertRaisesRegex(views.Refused, "no lecture nowhere in these tables"):
+            views.lecture_audio(tables, "nowhere", packages=self.packages,
+                                listening=self.listening)
+        (self.packages / LECTURE / "v2.json").write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(views.Refused, "not the package the tables were made from"):
+            self.audio(tables)
+
+    def test_the_copy_is_looked_for_where_the_clips_were_cut_from(self):
+        from scripts import eval_clips
+        self.assertEqual(views.LISTENING, eval_clips.LISTENING)
+
+
 # ---- the stop panel's context: the package transcript around a stop ----------------------------
 # Modelled on the Arrival address around #0083 (plan 2j): the stop judges one word of a sentence
 # whose other words belong to neighbouring stops, to no stop, or to a stop the transcript holds no
@@ -1102,6 +1172,26 @@ class LectureText(Folder):
         self.assertIsNone(points["0002"]["lane"])
         self.assertEqual(points["0020"]["lane"], "not-lecturer")
 
+    # ---- the audio's highlight (plan 2j, Step 4, slice 5) ----------------------------------------
+
+    def test_each_word_carries_the_time_the_highlight_follows(self):
+        runs = views.text_runs(self.text())
+        words = {(tuple(run["stops"]), word["text"]): (word["start"], word["end"])
+                 for run in runs for word in run["words"]}
+        # A settled stop's words have no times of their own: each carries its stop's.
+        self.assertEqual(words[("0001",), "Thank"], (0.4, 1.0))
+        self.assertEqual(words[("0001",), "you,"], (0.4, 1.0))
+        # A never-asked word carries its own time in the transcript; one with none has none.
+        self.assertEqual(words[(), "all."], (1.2, 1.4))
+        self.assertEqual(words[(), "Today"], (None, None))
+        # An unsettled stop shows the transcript's words, each at its own time.
+        self.assertEqual(words[("0019",), "all"], (30.4, 30.6))
+        # A word two stops settle lights while either stop's time holds it.
+        self.assertEqual(words[("0016", "0015"), "Krishna."], (19.6, 20.5))
+        # A stop where nothing was said has no words: its run carries the stop's time.
+        empty = next(run for run in runs if run["kind"] == "nothing-said")
+        self.assertEqual((empty["start"], empty["end"]), (5.6, 5.8))
+
 
 class Stretch(unittest.TestCase):
     """The stretch of the lecture the text shows: two minutes to begin with, or what is dragged
@@ -1144,6 +1234,20 @@ class Stretch(unittest.TestCase):
         self.assertEqual((found["start"], found["end"]), (60, 60 + views.LONGEST))
         self.assertIn("1:00 to 16:40", found["note"])
         self.assertIn(f"{views.LONGEST / 60:.0f} minutes at most", found["note"])
+
+    def test_the_stretch_follows_the_playhead_as_earlier_and_later_would_reach_it(self):
+        # Slice 5: the lecture plays on past the stretch, and the text turns to where it is.
+        self.assertEqual(views.follow(120, 240, 250, 3600), (240, 360))
+        self.assertEqual(views.follow(120, 240, 500, 3600), (480, 600))
+        self.assertEqual(views.follow(120, 240, 50, 3600), (0, 120))
+        # Inside the stretch nothing moves.
+        self.assertEqual(views.follow(120, 240, 130, 3600), (120, 240))
+        # A dragged stretch keeps its length.
+        self.assertEqual(views.follow(250, 372, 380, 1000.5), (372, 494))
+        # The last stretch ends with the tape, and a time at or past the end stays in it.
+        self.assertEqual(views.follow(761, 881, 900, 1000.5), (881, 1000.5))
+        self.assertEqual(views.follow(761, 881, 1000.5, 1000.5), (881, 1000.5))
+        self.assertEqual(views.follow(881, 1000.5, 800, 1000.5), (761, 881))
 
 
 class Address(Folder):
