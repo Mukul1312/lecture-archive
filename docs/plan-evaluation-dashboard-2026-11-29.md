@@ -297,9 +297,13 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
 - **Keep a stop nobody played out of the figures, in its own count**, and send it back to the
   same reviewer to listen. 57 stops today. Not built.
 
-**Still Mukul's to decide:**
+**Also decided by Mukul on 8 December, in the discussion chat** (his word to each: "Yes"):
 
-- Whether a "not the lecturer" answer is exempt from the language rule (31 of the 344).
+- **A "not the lecturer" answer is exempt from the language rule.** It is complete without a
+  language. 31 of the 344 today, which leaves 313 for their reviewers to revisit.
+- **The three classes for a stop nobody played**, set out below, in place of keeping all 57 out.
+
+Nothing in section 2c is left for him to decide.
 
 **The review app's side answered on 8 December, and it changes two things above.**
 
@@ -319,8 +323,8 @@ Decided by Mukul on 8 December in the discussion chat. **Nothing in this section
 
     So 26 of the 57 were inside a clip the reviewer did play. For the other 31 no record shows
     the audio was played. The app side's own counts (37 inside, 55 within 10 s) match these.
-- **So the never-played rule needs three classes, not two** (proposed here; Mukul's "yes" was
-  given before this was known, so it is his to confirm): played on its own screen in any of the
+- **So the never-played rule has three classes, not two** (Mukul's first "yes" was given
+  before this was known; he confirmed the three classes later on 8 December): played on its own screen in any of the
   reviewer's answers; not played there but inside a neighbouring clip that reviewer played,
   counted and marked so; neither, kept out of the figures and sent back. The build should also
   check that enough of the neighbouring clip was played to reach the stop.
@@ -585,10 +589,11 @@ rights needed):
   one, B inside section 2c under a heading of its own. The two then merge without a conflict.
 - Do not push without Mukul's word.
 
-**Chat B opens by asking Mukul the two questions section 2c leaves his:** the three classes for a
-stop nobody played (his "yes" came before 26 of the 57 were found inside a neighbouring clip the
-reviewer did play), and whether a "not the lecturer" answer is exempt from the language rule (31
-of the 344). The "not sure of the language" value he asked for is part of the format change.
+**Chat B need not ask Mukul the two questions section 2c had left to him: he answered both on
+8 December in the discussion chat.** Yes to the three classes for a stop nobody played (26 of
+the 57 lie inside a neighbouring clip the reviewer did play), and yes to exempting a "not the
+lecturer" answer from the language rule (31 of the 344). The "not sure of the language" value he
+asked for is part of the format change.
 
 ## 3. Rules that bind this work
 
