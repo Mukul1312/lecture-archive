@@ -440,6 +440,14 @@ class Pages(Folder):
                          {"plain"})
 
 
+class Clock(unittest.TestCase):
+    def test_a_stop_under_a_second_long_does_not_read_as_no_time(self):
+        self.assertEqual(views.clock(0.62), "0:00")
+        self.assertEqual(views.clock(0.2, tenths=True), "0:00.2")
+        self.assertEqual(views.clock(0.62, tenths=True), "0:00.6")
+        self.assertEqual(views.clock(59.96, tenths=True), "1:00.0")
+
+
 class Timing(Folder):
     def setUp(self):
         super().setUp()

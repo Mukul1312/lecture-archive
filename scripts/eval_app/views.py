@@ -291,13 +291,18 @@ def percent(value: float | None, places: int = 2) -> str | None:
     return None if value is None else f"{100 * value:.{places}f}%"
 
 
-def clock(seconds: float | None) -> str:
+def clock(seconds: float | None, tenths: bool = False) -> str:
+    """m:ss, or m:ss.t with `tenths`: a stop's words often last under a second."""
     if seconds is None:
         return ""
-    whole = int(seconds)
+    if tenths:
+        whole, tenth = divmod(round(seconds * 10), 10)
+    else:
+        whole, tenth = int(seconds), None
     hours, rest = divmod(whole, 3600)
-    return (f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours
+    text = (f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours
             else f"{rest // 60}:{rest % 60:02d}")
+    return text if tenth is None else f"{text}.{tenth}"
 
 
 def name(language: str) -> str:
@@ -640,8 +645,8 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
     facts = [
         ("Lecture", tables.titles.get(row["lecture"], row["lecture"])),
         ("Stop", f"{row['stop']} (package version {row['package_version']})"),
-        ("Words at", f"{clock(row['start'])} to {clock(row['end'])}"),
-        ("Clip plays", f"{clock(row['clip_start'])} to {clock(row['clip_end'])}"),
+        ("Words at", f"{clock(row['start'], True)} to {clock(row['end'], True)}"),
+        ("Clip plays", f"{clock(row['clip_start'], True)} to {clock(row['clip_end'], True)}"),
         ("Kind", row["kind"]),
         ("Language", f"counts as {row['counted_as']}; labelled {row['language']}"
                      + (f"; heard as {row['heard_language']}" if row["heard_language"] else "")),
@@ -666,7 +671,7 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
                       f"{row['letters_settled']} (diacritics folded away, spaces removed)"))
     return {"key": stop_key, "lecture": row["lecture"], "stop": row["stop"], "note": note,
             "where": where(tables, stop_key), "title": tables.titles.get(row["lecture"], ""),
-            "tape": f"{clock(row['start'])} to {clock(row['end'])}",
+            "tape": f"{clock(row['start'], True)} to {clock(row['end'], True)}",
             "chips": [name(row["counted_as"]), COUNTS_IN[row["counts_in"]],
                       row["answer"] or "unanswered",
                       "owner's trial" if row["trial_answer"] else
