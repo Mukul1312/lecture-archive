@@ -349,6 +349,13 @@ chat B, 8 December: see 2c.1. Point 3 is not.**
 - **A "not the lecturer" answer is exempt from the language rule.** It completes an `unknown`
   stop without a language.
 
+**Mukul's answers after reading this record, 8 December** (in the chat that merged A and B):
+
+- **The reach check stays strict.** The 8 stops inside a neighbouring clip that fail it, short
+  by 0.18 to 5.96 s, stay `not-played` and go back to their reviewers. No tolerance is added.
+- **D1 applies to every answer, as built:** records of every version and anyone's answer that
+  counts, a supervisor's included. The 313 stops go back to their reviewers for a language.
+
 **Built, tests passing, committed on `compulsory-language`, not pushed:** `dea52b8` (the format),
 `8fbdfb3` (tables, estimator, import), `83c127f` (the reach check's boundary, the printout), and
 the commit that adds this record. The 7 test modules that use this code pass (208 tests).
@@ -816,9 +823,47 @@ English has 1,340 errors, so the share is between about 1% and 11%. The import's
 figure's (rule 6), so the app shows the count as it is. Whether the import should stop counting
 these words twice is Mukul's decision, along with "both are right".
 
-**Still open:** the same three decisions as in 2f (which "both are right" figure is the rate,
-which spellings count as equal, confirming `TRIAL_IDS_CONFIRMED`). Whether the stop list
+**Still open:** two of the three decisions in 2f (which "both are right" figure is the rate,
+which spellings count as equal); `TRIAL_IDS_CONFIRMED` is now set (2i). Whether the stop list
 should be sent in pages from the server once later exports hold far more stops.
+
+## 2i. Update, 8 December 2026: chat A and chat B merged
+
+Merged on a branch of its own, `eval-merge`, in chat A's worktree: `eval-app` (2h) first, then
+`compulsory-language` (2c.1). Git merged the two without a conflict. Two commits follow the
+merge.
+
+- **The app reads tables 0.2.** It had refused them by their format, and the guard 2h built
+  would have stopped it on `not-played`. `not-played` now reads "nobody played it", with its
+  explanation. It has a lane on the tape and its own part ("nobody played them") in where a
+  language's words went, without which that breakdown would not add up and the Overview would
+  refuse. The stop panel gains a "Heard" line: its own clip, only inside a named neighbouring
+  stop's clip (counted, and marked so), or nobody. A heard language of `not-sure` reads as the
+  reviewer's doubt. The app keeps its own copy of `DONE`, since `review_contract` needs
+  `jsonschema`, which `.venv-eval` lacks; a test holds the two equal as sets. 40 tests.
+- **`TRIAL_IDS_CONFIRMED` is True:** Mukul confirmed the list on 8 December.
+
+**Rebuilt from the committed merge, not a dirty tree**, into the main checkout's
+`data/reference` (the worktree reaches it by a junction): the tables with
+`--count-unknown-as-heard`, the estimate with `--owner-trial count --claim these-lectures`, and
+`sde/`. They agree with 2c.1 number for number:
+
+| | English | Sanskrit | Bengali |
+|---|---|---|---|
+| Figure (95% interval) | 5.66% (3.34 to 9.60%) | 30.07% (24.01 to 37.65%) | 22.31% (14.81 to 33.61%) |
+| Errors over words | 1,329 / 23,473 | 531 / 1,766 | 149 / 668 |
+| Words nobody played | 138 | 36 | 20 |
+
+Listening: 9,049 own clip, 18 a neighbouring clip, 39 not played (38 counted so, one is timing
+in doubt). 313 stops lack a language, and no lecture is complete. The explorer's rows carry
+`counts_in` as a field, so its 38 `not-played` stops are there and labelled. Every lecture's
+tape builds with no timing problem. The 0.1 tables were copied aside before the rebuild, outside
+the repository.
+
+**Left:** merge `eval-merge` into `import-counts-only-what-was-heard` once the discussion chat
+has committed its own edit to sections 2c and 2g; its text and 2h's insertion meet at the end of
+2g and will be joined by hand. Then remove both worktrees, junctions first. Nothing is pushed
+without Mukul's word.
 
 ## 3. Rules that bind this work
 
