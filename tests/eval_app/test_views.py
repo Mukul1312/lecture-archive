@@ -729,5 +729,325 @@ class Context(Folder):
         self.assertFalse(hasattr(views, "tape_window"))
 
 
+# ---- the lecture as running text (plan 2j, Step 3) -----------------------------------------------
+# A made-up lecture holding one case of each rule Mukul decided, modelled on cases the evidence
+# page read: #0005 is the Arrival address's #0221 (a typed fix reaching into #0004); #0003 keeps a
+# word no stop asks about, as #0206 does; #0015/#0016 is a span edge both answers keep (Bg. 3.37
+# #0126/#0127); #0008/#0009 each text's copy of a word in a different stop (X01); #0011/#0013 a
+# word-order split (X30). #0017/#0018 is evening darshan #0304/#0305, "Thank you for your coming":
+# the published "for" of #0018 is ElevenLabs's "for" of #0017, #0017 settled "for" and #0018
+# "your". The cheapest alignment calls #0018's "for" replaced by "your", but the two answers read
+# "for your" and agree, so nothing is flagged.
+
+def said_word(text, start, serial=None, source="published"):
+    """A transcript word, its end rounded as the package builder rounds it."""
+    return {"text": text, "start": start, "end": None if start is None else round(start + 0.2, 3),
+            "language": "english", "source": source,
+            "stop": f"{LECTURE}#{serial}" if serial else None}
+
+
+def timed(text, start):
+    return {"text": text, "start": start, "end": round(start + 0.2, 3)}
+
+
+def text_stop(serial, kind, published, elevenlabs, before=(), after=()):
+    versions = [] if published is None else [version("published", published, before, after)]
+    if elevenlabs is not None:
+        versions.append(version("elevenlabs", elevenlabs))
+    return {"id": f"{LECTURE}#{serial}", "kind": kind, "versions": versions}
+
+
+TEXT_TRANSCRIPT = [
+    said_word("Thank", 0.4, "0001"), said_word("you,", 0.8, "0001"),
+    said_word("all.", 1.2), said_word("Today", None),          # never asked; "Today" has no time
+    said_word("we", 2.0, "0002"),
+    said_word("speak", 2.4, "0003"), said_word("of", 2.6, "0003"),
+    said_word("it.", 2.8),                                       # never asked, kept by #0003
+    # #0004 sits here: only ElevenLabs wrote "You have".
+    said_word("just", 5.4, "0005"), said_word("have", 5.6, "0006"),
+    said_word("to", 5.8, "0007"), said_word("catch", 6.0, "0007"), said_word("it.", 6.2, "0007"),
+    # Never asked, agreeing with ElevenLabs's "There's" only token by token; a dash with no time.
+    said_word("There", 7.0), said_word("is", 7.2), said_word("–", None),
+    said_word("there", 8.0, "0008"), said_word("darkness", 8.3, "0009"),
+    said_word("be", 8.5, "0009"), said_word("dispelled.", 8.7, "0010"),
+    said_word("only", 10.0, "0011"), said_word("they", 10.2, "0012"),
+    # #0013 sits here: only ElevenLabs wrote "only", after "they".
+    said_word("know.", 10.6, "0014"),
+    said_word("Krishna.", 19.6, "0015"),                         # the first span ends at 20 s
+    said_word("Krishna.", 19.9, "0016", "elevenlabs"), said_word("Oh,", 20.3, "0016", "elevenlabs"),
+    said_word("hm", 25.0, None, "elevenlabs"),
+    said_word("for", 29.6, "0017", "elevenlabs"),                # the second span starts at 30 s
+    said_word("for", 30.0, "0018"), said_word("all", 30.4, "0019"), said_word("noise", 33.0, "0020"),
+]
+
+TEXT_PACKAGE_STOPS = [
+    text_stop("0001", "agreement-sample", [timed("Thank", 0.4), timed("you,", 0.8)],
+              [timed("Thank", 0.4), timed("you,", 0.8)]),
+    text_stop("0002", "word-disagreement", [timed("we", 2.0)], [timed("they", 2.0)]),
+    text_stop("0003", "agreement-sample", [timed("speak", 2.4), timed("of", 2.6)],
+              [timed("speak", 2.4), timed("of", 2.6)]),
+    text_stop("0004", "word-disagreement", [], [timed("You", 5.0), timed("have", 5.2)],
+              before=["we", "speak", "of", "it."], after=["just", "have", "to"]),
+    text_stop("0005", "agreement-sample", [timed("just", 5.4)], [timed("just", 5.4)]),
+    text_stop("0006", "word-disagreement", [timed("have", 5.6)], []),
+    text_stop("0007", "agreement-sample", [timed("to", 5.8), timed("catch", 6.0), timed("it.", 6.2)],
+              [timed("to", 5.8), timed("catch", 6.0), timed("it.", 6.2)]),
+    text_stop("0008", "word-disagreement", [timed("there", 8.0)],
+              [timed("their", 8.0), timed("darkness", 8.2)]),
+    text_stop("0009", "word-disagreement", [timed("darkness", 8.3), timed("be", 8.5)], []),
+    text_stop("0010", "agreement-sample", [timed("dispelled.", 8.7)], [timed("dispelled.", 8.7)]),
+    text_stop("0011", "word-disagreement", [timed("only", 10.0)], []),
+    text_stop("0012", "agreement-sample", [timed("they", 10.2)], [timed("they", 10.0)]),
+    text_stop("0013", "word-disagreement", [], [timed("only", 10.3)],
+              before=["dispelled.", "only", "they"], after=["know.", "Krishna."]),
+    text_stop("0014", "agreement-sample", [timed("know.", 10.6)], [timed("know.", 10.6)]),
+    text_stop("0015", "word-disagreement", [timed("Krishna.", 19.6)], []),
+    text_stop("0016", "single-version", None, [timed("Krishna.", 19.9), timed("Oh,", 20.3)]),
+    text_stop("0017", "single-version", None, [timed("for", 29.6)]),
+    text_stop("0018", "word-disagreement", [timed("for", 30.0)], [timed("your", 30.1)]),
+    text_stop("0019", "agreement-sample", [timed("all", 30.4)], [timed("all", 30.4)]),
+    text_stop("0020", "agreement-sample", [timed("noise", 33.0)], [timed("noise", 33.0)]),
+]
+
+# ElevenLabs's whole output: every stop's words, its words outside the spans, and the agreed words
+# no stop asks about ("all", "today", and the "it." #0003 keeps).
+HOSTED_WORDS = [("Thank", 0.4), ("you,", 0.8), ("all", 1.25), ("today", 1.7), ("they", 2.0),
+                ("speak", 2.4), ("of", 2.6), ("it.", 2.85), ("You", 5.0), ("have", 5.2),
+                ("just", 5.4), ("to", 5.8), ("catch", 6.0), ("it.", 6.2), ("There's", 7.0),
+                ("their", 8.0),
+                ("darkness", 8.2), ("dispelled.", 8.7), ("they", 10.0), ("only", 10.3),
+                ("know.", 10.6), ("Krishna.", 19.9), ("Oh,", 20.3), ("hm", 25.0), ("for", 29.6),
+                ("your", 30.1), ("all", 30.4), ("noise", 33.0)]
+
+
+def reached(at, word, side, settled_by=(), elevenlabs=None, published=None):
+    """A row of the tables' `reached`, as `reaching_words.Reached.as_row` writes it."""
+    return {"at": at, "word": word, "side": side, "settled_by": list(settled_by),
+            "elevenlabs": elevenlabs, "published": published}
+
+
+def instance(text, start, stops=(), transcript=None):
+    return {"text": text, "stops": list(stops), "transcript": transcript, "start": start,
+            "end": None if start is None else round(start + 0.2, 3)}
+
+
+def said(serial, start, end, settled, published, elevenlabs, strict, pub_errors, **fields):
+    """A settled stop; `strict` is ElevenLabs's wrong, missing and extra, worked by hand."""
+    words = len(views.tokens(settled))
+    return stop(serial, start, end=end, settled=settled, published=published,
+                elevenlabs=elevenlabs, words_settled=words, el_errors=sum(strict),
+                el_wrong=strict[0], el_missing=strict[1], el_extra=strict[2],
+                pub_errors=pub_errors, **fields)
+
+
+DISAGREE = {"kind": "word-disagreement", "answer": "chose-version"}
+TEXT_STOPS = [
+    said("0001", 0.4, 1.0, "Thank you,", "Thank you,", "Thank you,", (0, 0, 0), 0),
+    said("0002", 2.0, 2.2, "we", "we", "they", (1, 0, 0), 0, **DISAGREE),
+    # Typed "speak of it.": the "it." both texts wrote just after it, which no stop asks about.
+    said("0003", 2.4, 3.05, "speak of it.", "speak of it.", "speak of it.", (0, 0, 0), 0,
+         answer="typed-fix", reached=[reached(2, "it.", "after",
+                                              elevenlabs=instance("it.", 2.85),
+                                              published=instance("it.", 2.8, transcript=7))]),
+    said("0004", 5.0, 5.4, "You have", "", "You have", (0, 0, 0), 2, **DISAGREE),
+    # Typed "you have just": "you have" are #0004's, so the counted text is "just".
+    said("0005", 5.4, 5.6, "just", "just", "just", (0, 0, 0), 0, answer="typed-fix",
+         by_role="supervisor", by_id="supervisor-01",
+         reached=[reached(0, "you", "before", ["0004"], instance("You", 5.0, ["0004"])),
+                  reached(1, "have", "before", ["0004"], instance("have", 5.2, ["0004"]))]),
+    said("0006", 5.6, 5.8, "", "have", "", (0, 0, 0), 1, **DISAGREE),
+    said("0007", 5.8, 6.4, "to catch it.", "to catch it.", "to catch it.", (0, 0, 0), 0),
+    said("0008", 8.0, 8.4, "their darkness", "there", "their darkness", (0, 0, 0), 2, **DISAGREE),
+    said("0009", 8.3, 8.7, "darkness be", "darkness be", "", (0, 2, 0), 0, **DISAGREE),
+    said("0010", 8.7, 8.9, "dispelled.", "dispelled.", "dispelled.", (0, 0, 0), 0),
+    said("0011", 10.0, 10.2, "only", "only", "", (0, 1, 0), 0, **DISAGREE),
+    said("0012", 10.0, 10.4, "they", "they", "they", (0, 0, 0), 0),
+    said("0013", 10.3, 10.5, "only", "", "only", (0, 0, 0), 1, **DISAGREE),
+    said("0014", 10.6, 10.8, "know.", "know.", "know.", (0, 0, 0), 0),
+    said("0015", 19.6, 19.8, "Krishna.", "Krishna.", "", (0, 1, 0), 0, **DISAGREE),
+    said("0016", 19.9, 20.5, "Krishna. Oh,", None, "Krishna. Oh,", (0, 0, 0), None,
+         kind="single-version"),
+    said("0017", 29.6, 29.8, "for", None, "for", (0, 0, 0), None, kind="single-version"),
+    said("0018", 30.0, 30.3, "your", "for", "your", (0, 0, 0), 1, **DISAGREE),
+    stop("0019", 30.4, end=30.6, state="open", answer=None, by_role=None, by_id=None,
+         active_seconds=None, trial_answer=None, counts_in=None, published="all",
+         elevenlabs="all"),
+    said("0020", 33.0, 33.2, "", "noise", "noise", (0, 0, 1), 1, answer="not-lecturer",
+         counts_in="not-lecturer"),
+]
+
+
+class LectureText(Folder):
+    """The lecture as running text: what was said, each word from the stop that settled it, by
+    the rules Mukul decided on 8 December 2026 (plan 2j, Step 3, decisions 3 and 4)."""
+
+    def setUp(self):
+        super().setUp()
+        hosted = self.root / "hosted" / f"{LECTURE}.json"
+        hosted.parent.mkdir(parents=True)
+        hosted.write_text(json.dumps({"unit": "word", "words": [
+            {"w": text, "s": start, "e": round(start + 0.2, 3)} for text, start in HOSTED_WORDS]}),
+            encoding="utf-8")
+        package = {"trustworthy_spans": [{"start": 0.0, "end": 20.0}, {"start": 30.0, "end": 60.0}],
+                   "producer": {"inputs": [{"role": "elevenlabs", "path": f"hosted/{LECTURE}.json",
+                                            "sha256": hashlib.sha256(hosted.read_bytes()).hexdigest()}]},
+                   "transcript": {"words": TEXT_TRANSCRIPT}, "stops": TEXT_PACKAGE_STOPS}
+        self.packages = self.root / "packages"
+        path = self.packages / LECTURE / "v2.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(package), encoding="utf-8")
+        self.digest = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def text(self, schema="eval-tables/0.3", **options):
+        write_tables(self.folder, stops=TEXT_STOPS, estimate=False, schema=schema,
+                     packages={f"{LECTURE}/v2.json": self.digest})
+        return views.lecture_text(views.load(self.folder), LECTURE, packages=self.packages,
+                                  repo=self.root, **options)
+
+    def test_the_text_is_what_was_said_in_tape_order_each_word_from_its_stop(self):
+        found = self.text()
+        self.assertIsNone(found["refusal"])
+        self.assertEqual([(item["text"], item["state"], item["stops"]) for item in found["items"]], [
+            ("Thank", "said", ["0001"]), ("you,", "said", ["0001"]),
+            ("all.", "never-asked", []), ("Today", "never-asked", []),
+            ("we", "said", ["0002"]),
+            ("speak", "said", ["0003"]), ("of", "said", ["0003"]), ("it.", "said", ["0003"]),
+            ("You", "said", ["0004"]), ("have", "said", ["0004"]),
+            ("just", "said", ["0005"]),
+            ("", "nothing-said", ["0006"]),
+            ("to", "said", ["0007"]), ("catch", "said", ["0007"]), ("it.", "said", ["0007"]),
+            ("There", "never-asked", []), ("is", "never-asked", []), ("–", "never-asked", []),
+            ("their", "said", ["0008"]), ("darkness", "said", ["0008"]),
+            ("darkness", "said", ["0009"]), ("be", "said", ["0009"]),
+            ("dispelled.", "said", ["0010"]),
+            ("only", "said", ["0011"]), ("they", "said", ["0012"]), ("only", "said", ["0013"]),
+            ("know.", "said", ["0014"]),
+            ("Krishna.", "said", ["0016", "0015"]), ("Oh,", "said", ["0016"]),
+            ("hm", "never-asked", []),
+            ("for", "said", ["0017"]), ("your", "said", ["0018"]),
+            ("all", "unsettled", ["0019"]), ("noise", "outside", ["0020"])])
+
+    def test_a_never_asked_word_is_grey_and_shows_elevenlabss_word(self):
+        items = {item["text"]: item for item in self.text()["items"]
+                 if item["state"] == "never-asked"}
+        self.assertEqual(items["all."]["elevenlabs"], "all")
+        self.assertIn("never asked", items["all."]["help"].lower())
+        self.assertIn('ElevenLabs wrote "all"', items["all."]["help"])
+        # No time: placed between its neighbours by text order, and off the strip.
+        self.assertIsNone(items["Today"]["start"])
+        self.assertEqual(items["Today"]["elevenlabs"], "today")
+        self.assertIn("no time", items["Today"]["help"])
+        self.assertIn("outside the trustworthy spans", items["hm"]["help"])
+        # Lined up as the scorer counts them: "There's" is two tokens, "there is".
+        self.assertEqual((items["There"]["elevenlabs"], items["is"]["elevenlabs"]),
+                         ("There's", "There's"))
+        self.assertIsNone(items["–"]["elevenlabs"])
+        self.assertIn("scoring rules drop", items["–"]["help"])
+
+    def test_a_word_a_typed_fix_reaches_is_shown_once_in_the_stop_that_owns_it(self):
+        found = self.text()
+        # "you have" typed at #0005 are #0004's: shown there only, and each stop says so.
+        self.assertEqual([item["text"] for item in found["items"] if "0005" in item["stops"]],
+                         ["just"])
+        self.assertIn('typed "you have just"', found["stops"]["0005"]["notes"][0])
+        self.assertIn("#0004", found["stops"]["0005"]["notes"][0])
+        self.assertIn("#0005", found["stops"]["0004"]["notes"][0])
+        # The "it." #0003 keeps is no stop's: shown in #0003, and not again in grey.
+        self.assertEqual(sum(item["text"] == "it." for item in found["items"][:9]), 1)
+        self.assertIn('"it."', found["stops"]["0003"]["notes"][0])
+
+    def test_a_span_edge_word_both_answers_keep_is_shown_once_as_settled_by_two_stops(self):
+        found = self.text()
+        word = next(item for item in found["items"] if item["text"] == "Krishna.")
+        self.assertEqual([(m["stop"], m["mark"]) for m in word["marks"]],
+                         [("0016", "correct"), ("0015", "missing")])
+        self.assertEqual(word["mark"], "two-stops")
+        self.assertIn("settled by two stops", word["help"])
+        self.assertEqual(word["flags"], [])
+
+    def test_two_readings_of_one_moment_are_both_shown_and_flagged(self):
+        found = self.text()
+        flags = {(flag["route"], tuple(flag["stops"])): flag for flag in found["flags"]}
+        # Not #0017/#0018: "for your" is one reading, though the alignment calls "for" replaced.
+        self.assertEqual(set(flags), {("copy", ("0008", "0009")), ("word-order", ("0011", "0013"))})
+        self.assertEqual(flags[("copy", ("0008", "0009"))]["words"], ["darkness"])
+        self.assertIn("for a person to look at", flags[("word-order", ("0011", "0013"))]["help"])
+        flagged = {stop for item in found["items"] if item["flags"] for stop in item["stops"]}
+        self.assertEqual(flagged, {"0008", "0009", "0011", "0013"})
+
+    def test_elevenlabss_errors_are_marked_unless_the_switch_asks_for_the_published_texts(self):
+        def marks(found):
+            return [(item["text"], item["mark"], item["marks"][0]["written"] if item["marks"]
+                     else None) for item in found["items"] if set(item["stops"]) & {"0002", "0006",
+                                                                                  "0018"}]
+        self.assertEqual(marks(self.text()), [("we", "wrong", "they"), ("", None, None),
+                                              ("your", "correct", "your")])
+        self.assertEqual(marks(self.text(marks="published")),
+                         [("we", "correct", "we"), ("have", "extra", "have"),
+                          ("your", "wrong", "for")])
+
+    def test_each_stops_marks_add_up_to_its_strict_split_for_both_systems(self):
+        rows = {row["stop"]: row for row in TEXT_STOPS}
+        for system in ("elevenlabs", "published"):
+            found, totals = self.text(marks=system), {}
+            for item in found["items"]:
+                for mark in item["marks"]:
+                    totals[mark["stop"]] = [a + b for a, b in
+                                            zip(totals.get(mark["stop"], [0, 0, 0]), mark["errors"])]
+            for serial, row in rows.items():
+                if row["settled"] is None or row[system] is None or row["counts_in"] != "lecturer":
+                    continue
+                expected = views.strict_split(row["settled"], row[system])
+                if system == "elevenlabs":
+                    self.assertEqual(expected, (row["el_wrong"], row["el_missing"], row["el_extra"]))
+                self.assertEqual(tuple(totals.get(serial, [0, 0, 0])), expected, (system, serial))
+
+    def test_each_stop_says_how_it_was_answered_and_by_whom_never_who(self):
+        found = self.text()
+        self.assertIn("#0002", found["stops"]["0002"]["help"])
+        self.assertIn("chose-version", found["stops"]["0002"]["help"])
+        self.assertIn("reviewer", found["stops"]["0002"]["help"])
+        self.assertIn("not the lecturer", found["stops"]["0020"]["help"])
+        shown = json.dumps(found, ensure_ascii=False)
+        for hidden in ("reviewer-04", "supervisor-01", "by_id"):
+            self.assertNotIn(hidden, shown)
+
+    def test_only_the_stretch_selected_is_shown(self):
+        found = self.text(start=8.0, end=11.0)
+        self.assertEqual(" ".join(item["text"] for item in found["items"]),
+                         "their darkness darkness be dispelled. only they only know.")
+        self.assertEqual(set(found["stops"]), {"0008", "0009", "0010", "0011", "0012", "0013",
+                                               "0014"})
+        self.assertEqual({tuple(flag["stops"]) for flag in found["flags"]},
+                         {("0008", "0009"), ("0011", "0013")})
+
+    def test_tables_that_do_not_record_reached_words_are_refused(self):
+        found = self.text(schema="eval-tables/0.2")
+        self.assertEqual(found["items"], [])
+        self.assertRegex(found["refusal"], "eval-tables/0.2.*eval-tables/0.3")
+
+    def test_an_elevenlabs_file_that_is_not_the_packages_is_not_read_and_the_page_says_why(self):
+        (self.root / "hosted" / f"{LECTURE}.json").write_text("{}", encoding="utf-8")
+        found = self.text()
+        self.assertEqual(len(found["items"]), 34)
+        self.assertRegex(found["elevenlabs_words"], "not the one the package was made from")
+        never = next(item for item in found["items"] if item["text"] == "all.")
+        self.assertIsNone(never["elevenlabs"])
+        self.assertIn("cannot be shown", never["help"])
+
+
+class SaidMarked(unittest.TestCase):
+    def test_what_was_said_is_marked_and_written_words_nothing_was_said_for_sit_in_place(self):
+        found = views.said_marked("the holy name", "the holy holy name is")
+        self.assertEqual([(entry["text"], entry["mark"]) for entry in found],
+                         [("the", "correct"), ("holy", "extra"), ("holy", "correct"),
+                          ("name", "correct"), ("is", "extra")])
+        missing = views.said_marked("Kṛṣṇa said this", "said this")
+        self.assertEqual([(entry["text"], entry["mark"]) for entry in missing],
+                         [("Kṛṣṇa", "missing"), ("said", "correct"), ("this", "correct")])
+        self.assertEqual([entry["mark"] for entry in views.said_marked("the name", None)],
+                         [None, None])
+
+
 if __name__ == "__main__":
     unittest.main()

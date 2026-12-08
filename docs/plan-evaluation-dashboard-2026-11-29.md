@@ -1318,6 +1318,180 @@ answers:**
   "anything of mine" is not on it. Only the transcript line shows those words, under #0040 and
   #0186. Showing a reached word once, in the stop that owns it, is slice 2's.
 
+## 2m. Update, 8 December 2026: Step 4, slice 2, the lecture as running text (build chat)
+
+**Built, tests passing, committed and not pushed. No page shows it yet: that is slice 3.**
+
+`views.lecture_text(tables, lecture, marks="elevenlabs", start=None, end=None)` gives a lecture
+as running text: what was said, each word from the stop that settled it, in the package
+transcript's order. Each item has its text, its state, its stops, its marks against one system,
+its times, its flags and a hover text. With `start` and `end` it gives only that stretch, as the
+Lecture page will (decision 2). `views.said_marked(said, version)` marks what was said against
+one text: it is `marked` seen from the other side. `transcript_items` now also gives each word's
+end and its index in the transcript.
+
+**The rules, as built (decisions 3 and 4).**
+
+- **Each stop's words** are its counted settled text, marked against the chosen system by the
+  strict alignment: correct, wrong (with the word that system wrote), missing, or extra. An
+  extra word sits after the word it follows.
+  - A stop not yet settled shows the transcript's words, as unsettled.
+  - A stop that is not the lecturer's shows its words as outside.
+  - A stop settled as saying nothing keeps an empty place, so a system's extra words there
+    still have somewhere to sit.
+- **The switch.** `marks="elevenlabs"` by default, `"published"` when turned. Anything else is
+  refused.
+- **Rule 1, a typed fix that reaches into a neighbour.** It comes from `scripts.reaching_words`,
+  through the tables' `reached` rows. The word is shown in the stop that `settled_by` names,
+  never in the reaching stop, and both stops' notes say so. #0221's reads: 'Its answer typed
+  "you have just". "you have" belong to #0080, which settles them too, so they are shown and
+  counted there only.' A kept word that no other stop settles is shown in the reaching stop
+  instead of in grey: 20 words, 2 of them untimed.
+- **Rule 2, the same word at a span edge.** This covers two stops within 0.5 s:
+  - one just outside a trustworthy span, with only ElevenLabs's version, and one just inside
+    it, with only the published text's;
+  - ElevenLabs's word and the published word fold to the same word within 1 s;
+  - both answers keep it.
+
+  The word is shown once, in the outside stop's place, marked "settled by two stops", and it
+  carries both stops' marks. The tables count it in both, and the hover says so.
+- **Rule 3, two readings of one moment.** Both readings are shown, flagged for a person:
+  - *copy:* both answers of a pair keep a folded word, one taken from ElevenLabs's version
+    and the other from the published text's, within 1 s;
+  - *word-order:* two word disagreements, each with words from only one text, the two texts
+    on different sides; they share words, and both answers keep a shared word.
+
+  The 0.5 s pairing window and the 1 s are the evidence page's (e1d, e1e).
+- **Never-asked words are grey** (decision 4). The hover says "Never asked" and gives
+  ElevenLabs's word there.
+  - That word comes from the hosted ElevenLabs file the package was made from. The file is
+    read only once its SHA-256 matches the package's `producer.inputs`; otherwise the hover
+    says the word cannot be shown, and why.
+  - It is lined up token by token between the nearest stops on either side. So a contraction
+    lines up ("There's" for "There is"), and so does a hyphenated word ("jñāna-kāṇḍa," for
+    "jnana kanda,").
+  - A punctuation mark that the scorer drops says so.
+  - ElevenLabs's own words outside the spans say they are counted nowhere.
+- **Untimed never-asked words** sit in text order between their neighbours. They say they
+  cannot be placed on the strip. With a window, an untimed word goes with the word before it.
+- **Each stop has a hover** with its number, kind, times and answer, and who answered by role
+  (with "the owner's trial" where it applies). The exported id is never shown. It also gives
+  the stop's errors against the chosen system.
+- **Tables 0.2 are refused.** Only 0.3 record the reached words, and without them rule 1
+  cannot be kept.
+
+**The first build note, checked against the data: the data disagrees, and it is Mukul's to
+confirm.** The note said that a span-edge word whose two stops settled *different* text is
+shown like the red cases. The first build did that, and found 6 such pairs on the export of
+7 December. All six were read, and none is two readings of one moment:
+
+- **BG 3.37 #0510/#0511 and Cc. Ādi 3.19-21 #0803/#0804:** one stop dropped a word, which the
+  cheapest alignment reads as a word replaced.
+- **Evening darshan #0304/#0305, "Thank you for your coming":** #0304 settled "for" and #0305
+  "your", and the two agree.
+- **Arrival class #0777/#0778, and Cc. Ādi 9.46 #0239/#0240 and #0249/#0250:** different
+  moments whose words happen to match.
+
+So the span-edge rule now joins only a word that both answers keep, and it flags nothing. The
+test was changed first and seen failing. If Mukul wants these six in red anyway, that is one
+condition in `_span_edge`.
+
+**Measured on the real tables 0.3 (export `2026-12-07T161906Z`), in memory, nothing written.**
+
+- **Every stop's marks add up to its strict split,** under both systems: 0 of the 9,764 stops
+  differ.
+- **Every stop is shown** except Cc. Ādi 4.231-233 #0462, which is listed as unplaced (2k).
+- **Speed:** 0.2 to 1.7 s per lecture the first time, to read and check the package and the
+  ElevenLabs file, and cached after that.
+- **Items:** 26,587 said words, 2,809 outside, 1,890 unsettled, 335 extra, 304 empty places and
+  5,442 never asked.
+- **Never asked:** 5,300 published words and 142 ElevenLabs words outside the spans.
+  - 5,300 is the evidence page's 5,320 less the 20 shown in a reaching stop.
+  - Of the 5,300, 4,998 show ElevenLabs's word, 140 are a mark the scorer drops, and 162 line
+    up with no word of ElevenLabs's.
+  - 126 have no time. The evidence page's 128 includes the 2 kept ones.
+- **17 span-edge words are shown once:** the 16 span-edge pairs the evidence page read, and BG
+  3.37 #0340/#0341 "tattva-jijñāsā", a verse at a span edge settled by both stops.
+- **24 flags:** 14 copy and 10 word-order. Of the 34 pairs the evidence page read (its
+  `e1f_consolidate.py`), 32 are joined or flagged.
+
+**Limits, found by reading.**
+
+- **Two pairs the evidence page read are missed:** the two texts spell the word differently, so
+  no folded word matches.
+  - Cc. Ādi 7.114 #0215/#0216: one stop kept the published "sarva", the other ElevenLabs's
+    "sarvanasha.".
+  - Cc. Ādi 7.108 #0175/#0176: ElevenLabs's "gauna vritti" is in #0175 and the published
+    "gauṇa-vṛtti" in #0176. After folding, "vritti" is not "vṛtti".
+- **BG 3.37 #0340/#0341 is joined only in part,** at "jijñāsā". "tattva" lies 1.08 s apart in
+  the two texts, and "nārtho" and "nartha" fold differently.
+- **8 flags are on pairs the evidence page did not read.** Each rests on a common word that
+  both answers keep: "you", "Who", "consciousness", "that", "he", "all", "go" or "then".
+  - Their texts look more often like a word said twice close together than like two readings,
+    so some are likely false alarms.
+  - Nobody has listened to them. A flag asks a person to look, so a false one costs a look.
+- **ElevenLabs's word is lined up by text,** so where a word repeats nearby it can pick the
+  neighbouring one. At 4:41 in the Arrival address, the published text's "You" (never asked)
+  lines up with ElevenLabs's "you." from "hanging for you.". ElevenLabs's own "You" belongs to
+  #0080, so the text reads "You You have just". The two may be one spoken word that the two
+  texts timed differently.
+- **162 never-asked words line up with no word.**
+  - In 53 of them, ElevenLabs wrote no word of its own between the stops on either side.
+  - In 16, a short stretch lies between those stops; in 93, a long one. Examples: BG 3.37
+    around 30:33, evening darshan around 17:41, and a Bengali verse in Cc. Ādi 4.231-233 around
+    19:37.
+  - The hover says nothing lines up and shows the stretch, up to 12 words.
+  - Why the stops on either side lie so far apart there was not looked into.
+
+**Tests:** 63 in `tests/eval_app`, the 51 before and 12 new, written first and seen failing:
+
+- 11 on `lecture_text`, in a small made-up lecture with its package and its hosted ElevenLabs
+  file;
+- 1 on `said_marked`.
+
+Two were changed after the real data was read, and each was seen failing before the code
+changed:
+
+- the span-edge test: #0017/#0018 are not flagged;
+- the never-asked test: "There's" lines up with "There is".
+
+**Not done here.**
+
+- No page changed, so the `ui-ux-design` skill was not loaded and nothing was checked in
+  Chrome. Slice 3 does both.
+- The app was started on port 8063 from the current code, because 8060 and 8061 were in use;
+  8062 was left alone. Its four pages answer.
+- Nothing was written under `data/reference`.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 63 tests, OK.
+2. The 4:41 case, both ways. In PowerShell from the repository root, with
+   `$env:PYTHONIOENCODING = 'utf-8'`, pipe this to `.venv-eval\Scripts\python.exe -`:
+
+   ```python
+   from scripts.eval_app import views
+   tables = views.load(views.newest())
+   lecture = next(l for l in tables.titles if l.startswith("arrival-address"))
+   for marks in ("elevenlabs", "published"):
+       found = views.lecture_text(tables, lecture, marks=marks, start=279.5, end=284.5)
+       print(found["marks_label"], "marked:")
+       print(" ", " ".join(f"{i['text'] or '()'}[{'+'.join(i['stops']) or 'never asked'}"
+                           f"{' ' + i['mark'] if i['mark'] else ''}]" for i in found["items"]))
+   for stop in ("0080", "0221"):
+       print(f"#{stop}:", found["stops"][stop]["notes"])
+   ```
+
+   - "you have" is shown once, under #0080, and #0221 shows only "just".
+   - The notes of #0080 and #0221 say why.
+   - Under the published text, #0081 shows "have" as extra.
+3. Open `http://127.0.0.1:8063/`: the four pages work as before. The running text is not on
+   any page yet.
+
+**Next: slice 3,** the page: the text under the strip, the switch, and a click that opens the
+stop panel. Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3'
+and 'Step 4'), then sections 2k, 2l and 2m. Then do Step 4, slice 3 only."
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

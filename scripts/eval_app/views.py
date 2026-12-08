@@ -30,8 +30,11 @@ import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 
+from scripts.reaching_words import Reached
+from scripts.reaching_words import fold as fold_word
 from scripts.transcript_accuracy import folded_with_marks, normalise, recognisable
 from scripts.word_errors import align
 
@@ -937,13 +940,15 @@ def transcript_items(tables: Tables, lecture: str, packages: Path = PACKAGES) ->
     for gap in range(len(words) + 1):
         for marker in sorted(markers[gap], key=lambda m: (m["start"], m["stop"])):
             items.append({"text": "", "stop": marker["stop"], "marker": True,
-                          "source": "elevenlabs", "start": marker["start"]})
+                          "source": "elevenlabs", "start": marker["start"], "end": None,
+                          "at": None})
         if gap < len(words):
             word = words[gap]
             items.append({"text": word["text"],
                           "stop": word["stop"].rsplit("#", 1)[1] if word["stop"] else None,
-                          "marker": False, "source": word["source"], "start": word["start"]})
-    result = {"items": items, "unplaced": unplaced}
+                          "marker": False, "source": word["source"], "start": word["start"],
+                          "end": word["end"], "at": gap})
+    result = {"items": items, "unplaced": unplaced, "package": found}
     tables.transcripts[(lecture, packages)] = result
     return result
 
@@ -1149,6 +1154,603 @@ def stop_detail(tables: Tables, stop_key: str, packages: Path = PACKAGES) -> dic
             "facts": [{"label": label, "value": value, "help": FIELD_HELP[label],
                        "value_help": value_help}
                       for label, value, value_help in facts if value != ""]}
+
+
+# ---- the lecture as running text (plan 2j, Step 3) ---------------------------------------------
+# What was said, each word taken from the stop that settled it, laid along the package transcript.
+# The page counts nothing itself: every mark comes from the alignment the tables count with, so a
+# stop's marks add up to its strict split. The rules are Mukul's of 8 December 2026 (decisions 3
+# and 4), on the cases the evidence page read (`research/docs/evaluation/lecture-view-evidence-
+# 2026-12-08.md`, section 1):
+#
+# 1. A word a typed fix reaches into a neighbouring stop is shown once, in the stop that owns it,
+#    as the tables' `reached` rows say (`scripts.reaching_words`). A word it keeps that no stop
+#    asks about is shown in it, and not again in grey.
+# 2. The same word at a span edge, ElevenLabs's copy in a single-version stop just outside a
+#    trustworthy span and the published copy in a stop just inside it, both answers keeping it:
+#    shown once, as settled by two stops. It keeps the single-version stop's place, because that
+#    stop holds ElevenLabs's own words in the order they were said (Bg. 3.37 #0510 against #0507).
+#    If the inside stop settled a different word there, both readings are shown and flagged.
+# 3. Each text's copy of a word in a different stop, both answers keeping it, and a word-order
+#    difference split over two stops, both keeping the word: both readings shown and flagged, for
+#    a person. The evidence page read 7 of 28 such English pairs as not one word said twice.
+
+# Two stops whose times lie within PAIR_GAP seconds may hold one spoken word twice, and two copies
+# of a word within PAIR_SECONDS of each other are taken for one moment. The evidence page's
+# searches used these (e1d, e1e), and every case they found was read.
+PAIR_GAP = 0.5
+PAIR_SECONDS = 1.0
+SYSTEMS = {"elevenlabs": "ElevenLabs", "published": "The published transcript"}
+# A never-asked word's hover names at most this many of ElevenLabs's words around it.
+GAP_WORDS = 12
+
+
+def _said_words(said: str) -> list[tuple[str, list[str]]]:
+    """Each said word with its tokens; each token alone where they do not map (`written_words`)."""
+    pairs = written_words(said)
+    return pairs if pairs is not None else [(token, [token]) for token in tokens(said)]
+
+
+def said_marked(said: str, version: str | None) -> list[dict]:
+    """What was said, word by word, each marked by how `version` wrote it, and the words `version`
+    wrote where nothing was said, each in its place.
+
+    The mirror of `marked`, from the side of what was said, by the same alignment. Marks:
+    `correct`, `wrong` (`written` says what was written instead), `missing` (said, not written),
+    `uncounted` (a word the text rules drop) and `extra`. `errors` is an entry's wrong, missing and
+    extra tokens, so a stop's entries add up to its strict split. `said_index` is the word's place
+    among the said words. With no version (the text has no words at this stop), nothing is marked.
+    """
+    words = _said_words(said)
+    if version is None:
+        return [{"text": word, "said_index": n, "mark": None, "written": None,
+                 "errors": [0, 0, 0]} for n, (word, _) in enumerate(words)]
+    written = tokens(version)
+    version_words = written_words(version) or [(token, [token]) for token in written]
+    owner = [k for k, (_, listed) in enumerate(version_words) for _ in listed]
+    fate: list[str] = []
+    to: list[int | None] = []
+    extra_after: dict[int, list[int]] = defaultdict(list)
+    last = -1
+    for kind, i, j in align(tokens(said), written):
+        if kind == "extra":
+            extra_after[last].append(j)
+        else:
+            fate.append(kind)
+            to.append(j)
+            last = i
+
+    def extras(after: int) -> list[dict]:
+        out, last_word = [], None
+        for j in extra_after.get(after, []):
+            if owner[j] == last_word:
+                out[-1]["errors"][2] += 1
+                continue
+            last_word = owner[j]
+            word = version_words[owner[j]][0]
+            out.append({"text": word, "said_index": None, "mark": "extra", "written": word,
+                        "errors": [0, 0, 1]})
+        return out
+
+    entries = extras(-1)
+    at = 0
+    for n, (word, listed) in enumerate(words):
+        if not listed:
+            entries.append({"text": word, "said_index": n, "mark": "uncounted", "written": None,
+                            "errors": [0, 0, 0]})
+            continue
+        kinds = fate[at:at + len(listed)]
+        hit = [j for j in to[at:at + len(listed)] if j is not None]
+        entries.append({"text": word, "said_index": n,
+                        "mark": kinds[0] if len(set(kinds)) == 1 else "wrong",
+                        "written": " ".join(dict.fromkeys(version_words[owner[j]][0]
+                                                          for j in hit)) or None,
+                        "errors": [kinds.count("wrong"), kinds.count("missing"), 0]})
+        for t in range(at, at + len(listed)):
+            entries += extras(t)
+        at += len(listed)
+    return entries
+
+
+def _fates(said: str, words: list[dict]) -> dict[int, tuple[str, int | None]]:
+    """Each of a version's words, by its index, against what was said: `correct`, `wrong` or
+    `extra` (written where nothing was said), with the said word it lines up with. Empty when the
+    version's words do not map onto their tokens."""
+    pairs = written_words(" ".join(word["text"] for word in words))
+    if pairs is None or len(pairs) != len(words):
+        return {}
+    said_owner = [n for n, (_, listed) in enumerate(_said_words(said)) for _ in listed]
+    owner = [k for k, (_, listed) in enumerate(pairs) for _ in listed]
+    steps: dict[int, list[tuple[str, int | None]]] = defaultdict(list)
+    for kind, i, j in align(tokens(said), [t for _, listed in pairs for t in listed]):
+        if j is not None:
+            steps[owner[j]].append((kind, None if i is None else said_owner[i]))
+    out = {}
+    for k, found in steps.items():
+        kinds = {kind for kind, _ in found}
+        said_at = next((n for _, n in found if n is not None), None)
+        out[k] = ("correct" if kinds == {"correct"} else "extra" if kinds == {"extra"}
+                  else "wrong", said_at)
+    return out
+
+
+def _version_words(stop: dict, source: str) -> list[dict] | None:
+    version = next((v for v in stop["versions"] if v["source"] == source), None)
+    return None if version is None else version["words"]
+
+
+def _copies(row: dict, stop: dict) -> list[tuple[str, str, float]]:
+    """Each settled word with the text whose copy of it the stop holds and that copy's time:
+    ElevenLabs's words first, then the published ones, as the evidence page's e1e matched them."""
+    words = row["settled"].split()
+    folded = [fold_word(word) for word in words]
+    found: dict[int, tuple[str, float]] = {}
+    for source in ("elevenlabs", "published"):
+        left = [n for n in range(len(words)) if folded[n] and n not in found]
+        theirs = [w for w in _version_words(stop, source) or [] if fold_word(w["text"])]
+        matcher = SequenceMatcher(None, [folded[n] for n in left],
+                                  [fold_word(w["text"]) for w in theirs], autojunk=False)
+        for block in matcher.get_matching_blocks():
+            for k in range(block.size):
+                if theirs[block.b + k]["start"] is not None:
+                    found[left[block.a + k]] = (source, theirs[block.b + k]["start"])
+    return [(folded[n], source, start) for n, (source, start) in sorted(found.items())]
+
+
+def _one_sided(row: dict, stop: dict) -> tuple[str, Counter] | None:
+    """A word disagreement where only one text wrote words: that text, and its tokens."""
+    if row["kind"] != "word-disagreement":
+        return None
+    sides = {source: _version_words(stop, source) for source in ("elevenlabs", "published")}
+    if any(words is None for words in sides.values()):
+        return None
+    wrote = [source for source, words in sides.items() if words]
+    if len(wrote) != 1:
+        return None
+    return wrote[0], Counter(tokens(" ".join(w["text"] for w in sides[wrote[0]])))
+
+
+def _quoted(words: list[str]) -> str:
+    return '"' + " ".join(words) + '"'
+
+
+def _pairs(rows: dict[str, dict], stops: dict[str, dict]) -> tuple[list[tuple], list[dict]]:
+    """Span-edge words both answers keep (to show once), and the pairs of stops a person must look
+    at (rules 2 and 3 above). Stops are paired when their times lie within PAIR_GAP seconds."""
+    ordered = sorted((row for row in rows.values() if row["stop"] in stops),
+                     key=lambda row: (row["start"], row["end"], row["stop"]))
+    copies: dict[str, list] = {}
+
+    def copies_of(row: dict) -> list:
+        if row["stop"] not in copies:
+            copies[row["stop"]] = _copies(row, stops[row["stop"]])
+        return copies[row["stop"]]
+
+    merges, flags = [], []
+    for i, a in enumerate(ordered):
+        for b in ordered[i + 1:]:
+            if b["start"] >= a["end"] + PAIR_GAP:
+                break
+            if a["settled"] is None or b["settled"] is None:
+                continue
+            single = [row["kind"] == "single-version" for row in (a, b)]
+            if sum(single) == 1:
+                outside, inside = (a, b) if single[0] else (b, a)
+                merges += [(outside["stop"], at_out, inside["stop"], at_in, word)
+                           for at_out, at_in, word in _span_edge(outside, inside, stops)]
+                continue
+            if sum(single) == 2 or not a["settled"] or not b["settled"]:
+                continue
+            sides = [_one_sided(row, stops[row["stop"]]) for row in (a, b)]
+            if sides[0] and sides[1] and sides[0][0] != sides[1][0]:
+                shared = sides[0][1] & sides[1][1]
+                kept = [Counter(tokens(row["settled"])) & shared for row in (a, b)]
+                if kept[0] and kept[1]:
+                    words = sorted((kept[0] & kept[1]).elements()) or sorted(shared.elements())
+                    flags.append({"route": "word-order", "stops": [a["stop"], b["stop"]],
+                                  "words": words, "help": (
+                        f"A word-order difference split over two stops: only one text wrote "
+                        f"words at each, and both answers keep {_quoted(words)}. Both readings "
+                        "are shown, for a person to look at.")})
+                    continue
+            used, shared_words = set(), []
+            for word_a, source_a, start_a in copies_of(a):
+                for k, (word_b, source_b, start_b) in enumerate(copies_of(b)):
+                    if (k not in used and word_b == word_a and source_b != source_a
+                            and abs(start_a - start_b) <= PAIR_SECONDS):
+                        used.add(k)
+                        shared_words.append(word_a)
+                        break
+            if shared_words:
+                flags.append({"route": "copy", "stops": [a["stop"], b["stop"]],
+                              "words": shared_words, "help": (
+                    f"Each text's copy of {_quoted(shared_words)} is in a different stop, and "
+                    "both answers keep it: one word said once and settled twice, or two "
+                    "moments. Both readings are shown, for a person to look at.")})
+    for n, flag in enumerate(flags):
+        flag["id"] = n
+    return merges, flags
+
+
+def _span_edge(outside: dict, inside: dict, stops: dict[str, dict]) -> list[tuple]:
+    """Words ElevenLabs wrote in the single-version stop `outside` that the published text wrote
+    in `inside` within PAIR_SECONDS, and that both answers keep: each as the said word's place in
+    `outside` and in `inside`, and the word.
+
+    Only both keeping it counts. Where one answer keeps the word and the other has another word
+    there, the cheapest alignment cannot tell a word replaced from a word dropped beside a word
+    added, and the six such pairs on the export of 7 December all read as one reading (plan 2m).
+    """
+    el_words = _version_words(stops[outside["stop"]], "elevenlabs") or []
+    pub_words = _version_words(stops[inside["stop"]], "published") or []
+    fates_out = _fates(outside["settled"], el_words)
+    fates_in = _fates(inside["settled"], pub_words)
+    found, used = [], set()
+    for p, el in enumerate(el_words):
+        for q, pub in enumerate(pub_words):
+            if (q not in used and fold_word(el["text"])
+                    and fold_word(el["text"]) == fold_word(pub["text"])
+                    and el["start"] is not None and pub["start"] is not None
+                    and abs(el["start"] - pub["start"]) <= PAIR_SECONDS):
+                used.add(q)
+                fate_out, fate_in = fates_out.get(p), fates_in.get(q)
+                if fate_out and fate_in and fate_out[0] == fate_in[0] == "correct":
+                    found.append((fate_out[1], fate_in[1], el["text"]))
+                break
+    return found
+
+
+def _elevenlabs_beside(found: dict, repo: Path) -> tuple[dict[int, str], dict[int, str], str | None]:
+    """ElevenLabs's word for each published word no stop asks about, by transcript index, with
+    the words ElevenLabs wrote between the stops either side of it; or the reason none is shown.
+
+    Only the hosted ElevenLabs file the package names holds these words, and it is read only once
+    its SHA-256 is the one the package records. Its words are the package's ElevenLabs words
+    (`review_package.lecture_words`), so each stop's words are found in it exactly. A never-asked
+    run lies between two stops; ElevenLabs's words between those stops' words, held by no stop,
+    are lined up with the run on the scorer's folded form. The package's builder left these words
+    unasked because the two texts agree on them after folding.
+    """
+    package_found = found["package"]
+    entry = next((i for i in package_found.get("producer", {}).get("inputs", [])
+                  if i.get("role") == "elevenlabs"), None)
+    if entry is None:
+        return {}, {}, "the package does not name the ElevenLabs file it was made from"
+    path = repo / entry["path"]
+    if not path.is_file():
+        return {}, {}, f"{entry['path']} is not on disk"
+    if sha256(path) != entry["sha256"]:
+        return {}, {}, (f"{entry['path']} is not the one the package was made from: its SHA-256 "
+                        "is not the one the package records")
+    hosted = json.loads(path.read_text(encoding="utf-8"))
+    ordered = sorted((w for w in hosted["words"] if w.get("s") is not None), key=lambda w: w["s"])
+    keys = [(w["w"], round(w["s"], 3), round(w["e"], 3)) for w in ordered]
+    where: dict[tuple, list[int]] = defaultdict(list)
+    for p, k in enumerate(keys):
+        where[k].append(p)
+    held: set[int] = set()
+    stop_at: dict[str, list[int]] = defaultdict(list)
+    for stop in package_found["stops"]:
+        for word in _version_words(stop, "elevenlabs") or []:
+            for p in where.get((word["text"], word["start"], word["end"]), []):
+                held.add(p)
+                stop_at[stop["id"].rsplit("#", 1)[1]].append(p)
+    items = found["items"]
+
+    def anchors(item: dict) -> list[int]:
+        if item["stop"] is not None:
+            return stop_at.get(item["stop"], [])
+        if item["source"] == "elevenlabs":
+            return where.get((item["text"], item["start"], item["end"]), [])
+        return []
+
+    def unasked(item: dict) -> bool:
+        return item["stop"] is None and item["source"] == "published"
+
+    beside: dict[int, str] = {}
+    gaps: dict[int, str] = {}
+    n = 0
+    while n < len(items):
+        if not unasked(items[n]):
+            n += 1
+            continue
+        m = n
+        while m < len(items) and unasked(items[m]):
+            m += 1
+        left = next((max(a) for a in (anchors(items[k]) for k in range(n - 1, -1, -1)) if a), -1)
+        right = next((min(a) for a in (anchors(items[k]) for k in range(m, len(items))) if a),
+                     len(keys))
+        gap = [p for p in range(left + 1, right) if p not in held]
+        # Token by token, as the scorer counts: "is" is the second token of "There's".
+        mine = [(item["at"], token) for item in items[n:m] for token in tokens(item["text"])]
+        theirs = [(p, token) for p in gap for token in tokens(keys[p][0])]
+        matcher = SequenceMatcher(None, [token for _, token in mine],
+                                  [token for _, token in theirs], autojunk=False)
+        lined: dict[int, list[str]] = defaultdict(list)
+        for block in matcher.get_matching_blocks():
+            for k in range(block.size):
+                word = keys[theirs[block.b + k][0]][0]
+                if word not in lined[mine[block.a + k][0]]:
+                    lined[mine[block.a + k][0]].append(word)
+        beside.update({at: " ".join(words) for at, words in lined.items()})
+        text = " ".join(keys[p][0] for p in gap[:GAP_WORDS]) + (" …" if len(gap) > GAP_WORDS
+                                                                else "")
+        for item in items[n:m]:
+            gaps[item["at"]] = text
+        n = m
+    return beside, gaps, None
+
+
+def _never_asked(item: dict, beside: dict, gaps: dict, reason: str | None) -> dict:
+    if item["source"] == "elevenlabs":
+        help = ("Never asked: ElevenLabs's word, outside the trustworthy spans, where the "
+                "published transcript is not trusted. No stop asks about it, so it is counted "
+                "nowhere.")
+        word = item["text"]
+    elif not tokens(item["text"]):
+        word = None
+        help = "Never asked, and never counted: a mark the scoring rules drop."
+    else:
+        word = beside.get(item["at"])
+        help = "Never asked: no stop asks about this word, so nobody checked it."
+        if reason:
+            help += f" ElevenLabs's word cannot be shown: {reason}."
+        elif word:
+            help += f" ElevenLabs wrote \"{word}\" here."
+        elif gaps.get(item["at"]):
+            help += (" ElevenLabs wrote no word that lines up with it; between the stops either "
+                     f"side it wrote \"{gaps[item['at']]}\".")
+        else:
+            help += (" ElevenLabs wrote no word of its own between the stops either side: any "
+                     "word it wrote here belongs to one of them.")
+        if item["start"] is None:
+            help += (" It has no time, so it is counted nowhere and cannot be placed on the "
+                     "strip.")
+    return {"text": item["text"], "state": "never-asked", "stops": [], "marks": [], "mark": None,
+            "start": item["start"], "end": item["end"], "flags": [], "said_index": None,
+            "elevenlabs": word, "help": help}
+
+
+def _block(row: dict, system: str, words: list[dict]) -> list[dict]:
+    """One stop's words in the running text: what was said, marked against `system`, or, while
+    nothing counts, the transcript's words for it (ElevenLabs's, for a stop the transcript holds
+    none of)."""
+    serial = row["stop"]
+
+    def item(text, state, start, end, entry=None) -> dict:
+        marks = ([] if entry is None or entry["mark"] is None else
+                 [{"stop": serial, "mark": entry["mark"], "written": entry["written"],
+                   "errors": entry["errors"]}])
+        return {"text": text, "state": state, "stops": [serial], "marks": marks,
+                "mark": None if entry is None else entry["mark"], "start": start, "end": end,
+                "flags": [], "said_index": None if entry is None else entry["said_index"],
+                "elevenlabs": None}
+
+    if row["settled"] is None or row["counts_in"] == "not-lecturer":
+        state = "unsettled" if row["settled"] is None else "outside"
+        if words:
+            return [item(w["text"], state, w["start"], w["end"]) for w in words]
+        return [item(text, state, row["start"], row["end"])
+                for text in (row["elevenlabs"] or "").split()]
+    state = "said" if row["counts_in"] == "lecturer" else "outside"
+    out = [item(entry["text"], "extra" if entry["mark"] == "extra" else state, row["start"],
+                row["end"], entry)
+           for entry in said_marked(row["settled"], row[system])]
+    return out or [item("", "nothing-said", row["start"], row["end"])]
+
+
+def _item_help(item: dict, system: str) -> str:
+    label = SYSTEMS[system]
+
+    def fared(mark: dict) -> str:
+        return {"correct": f"{label} wrote it.",
+                "wrong": f"{label} wrote \"{mark['written']}\" here.",
+                "missing": f"{label} did not write it.",
+                "uncounted": "A word the scoring rules drop, such as a filler.",
+                "extra": f"{label} wrote this where nothing was said."}[mark["mark"]]
+
+    stops = item["stops"]
+    if item["state"] == "never-asked":
+        return item["help"]
+    if len(stops) > 1:
+        text = (f"The same spoken word, settled by two stops at the edge of a trustworthy span: "
+                f"ElevenLabs's copy is in #{stops[0]}, just outside it, and the published copy in "
+                f"#{stops[1]}, just inside. It is shown once; the tables count it in both. "
+                + " ".join(f"#{mark['stop']}: {fared(mark)}" for mark in item["marks"]))
+        if len(item["marks"]) < len(stops):
+            text += f" {label} has no words at the other stop."
+        return text
+    serial = stops[0]
+    if item["state"] == "unsettled":
+        return f"#{serial} is not settled yet: these are the transcript's words, unchecked."
+    if item["state"] == "nothing-said":
+        return f"#{serial} settled that nothing was said here, and {label} wrote nothing here."
+    if item["state"] == "extra":
+        return f"#{serial}: {fared(item['marks'][0])}"
+    lead = (f"Said, as #{serial} settled it." if item["state"] == "said" else
+            f"#{serial} is outside the figure.")
+    if item["mark"] is None:
+        return (f"{lead} {label} has no words at this stop." if item["state"] == "said"
+                else lead)
+    return f"{lead} {fared(item['marks'][0])}"
+
+
+def _stop_info(row: dict, lecture: str, system: str) -> dict:
+    serial = row["stop"]
+    by = (row["by_role"] or "nobody") + (" (the owner's trial)" if row["trial_answer"] else "")
+    errors = row["el_errors"] if system == "elevenlabs" else row["pub_errors"]
+    help = (f"#{serial}, {row['kind']}, {clock(row['start'], True)} to "
+            f"{clock(row['end'], True)} ({row['end'] - row['start']:.1f} s). "
+            + (f"Answer: {row['answer']}, by {by}. " if row["answer"] else
+               f"Not answered yet ({row['state']}). ")
+            + f"Counts in: {COUNTS_IN[row['counts_in']]}.")
+    if errors is not None and row["counts_in"] == "lecturer":
+        help += (f" {SYSTEMS[system]}'s errors here, the import's count: {errors} in "
+                 f"{row['words_settled']} words.")
+    return {"stop": serial, "key": f"{lecture}/{serial}", "kind": row["kind"],
+            "answer": row["answer"], "by": by, "start": row["start"], "end": row["end"],
+            "counts_in": COUNTS_IN[row["counts_in"]], "errors": errors, "help": help,
+            "notes": [], "flags": []}
+
+
+def _reach_notes(rows: dict[str, dict], lecture: str) -> tuple[dict[str, list[str]], set[int]]:
+    """Rule 1: what each stop's reached words mean for the text, and the never-asked transcript
+    words a stop keeps (shown in it, so not again in grey). The tables' `settled` is already the
+    counted text: a word another stop settles is left out of it, a kept word stays."""
+    notes: dict[str, list[str]] = defaultdict(list)
+    shown_in_a_stop: set[int] = set()
+    serial = lambda full: full.rsplit("#", 1)[1]
+    for row in sorted(rows.values(), key=lambda row: (row["start"], row["stop"])):
+        listed = [Reached.from_row(found, lecture) for found in row.get("reached") or []]
+        if not listed:
+            continue
+        dropped = sorted((r for r in listed if not r.kept), key=lambda r: r.at)
+        if dropped:
+            typed = (row["settled"] or "").split()
+            for r in dropped:
+                typed.insert(r.at, r.word)
+            groups: dict[tuple, list[str]] = {}
+            for r in dropped:
+                groups.setdefault(tuple(serial(s) for s in r.settled_by), []).append(r.word)
+            parts = [f"{_quoted(words)} belong{'s' if len(words) == 1 else ''} to "
+                     f"{_named(list(owners))}" for owners, words in groups.items()]
+            notes[row["stop"]].append(
+                f"Its answer typed {_quoted(typed)}. " + "; ".join(parts) + ", which settle"
+                f"{'s' if sum(len(o) for o in groups) == 1 else ''} them too, so they are shown "
+                "and counted there only.")
+            for owners, words in groups.items():
+                for owner in owners:
+                    notes[owner].append(f"#{row['stop']}'s typed fix also holds {_quoted(words)}: "
+                                        "shown and counted here only.")
+        for r in (r for r in listed if r.kept):
+            wrote = [name for name, found in (("ElevenLabs", r.elevenlabs),
+                                               ("the published text", r.published)) if found]
+            notes[row["stop"]].append(
+                f"Its answer also holds {_quoted([r.word])}, just {r.side} its own words, which "
+                + (" and ".join(wrote) + " wrote there" if wrote else "neither text wrote")
+                + " and no other stop settles: shown and counted here.")
+            for found in (r.published, r.elevenlabs):
+                if found is not None and found.transcript is not None and not found.stops:
+                    shown_in_a_stop.add(found.transcript)
+    return notes, shown_in_a_stop
+
+
+def lecture_text(tables: Tables, lecture: str, marks: str = "elevenlabs",
+                 start: float | None = None, end: float | None = None,
+                 packages: Path = PACKAGES, repo: Path = REPO) -> dict:
+    """The lecture as running text: what was said, each word from the stop that settled it, with
+    one system's errors marked (`marks`), never-asked words, and the stops a person must look at.
+
+    `start` and `end` (seconds) choose the stretch: a stop is shown when its time overlaps it, a
+    never-asked word when its time falls in it, and a word with no time with the word before it.
+    Each item: `text`; `state` (said, outside the figure, unsettled, never-asked, extra, or
+    nothing-said); `stops`, the stops that settle it (two for a span-edge word shown once); each
+    stop's `marks` against `marks`'s text, with its tokens' `errors`; `mark` (`two-stops` for a
+    word two stops settle); `flags`, the ids of the `flags` it belongs to; times; `help`.
+    """
+    if marks not in SYSTEMS:
+        raise ValueError(f"marks are elevenlabs or published, not {marks!r}")
+    whole = _whole_text(tables, lecture, marks, packages, repo)
+    if whole["refusal"] or (start is None and end is None):
+        return whole
+    low = float("-inf") if start is None else start
+    high = float("inf") if end is None else end
+    items, keep = [], False
+    for item in whole["items"]:
+        if item["start"] is not None:
+            keep = item["start"] < high and (item["end"] or item["start"]) > low
+        if keep:
+            items.append(item)
+    shown = {stop for item in items for stop in item["stops"]}
+    return {**whole, "items": items,
+            "stops": {serial: info for serial, info in whole["stops"].items() if serial in shown},
+            "flags": [flag for flag in whole["flags"] if shown & set(flag["stops"])],
+            "unplaced": [entry for entry in whole["unplaced"]
+                         if entry["start"] is not None and low <= entry["start"] < high],
+            "window": {"start": start, "end": end}}
+
+
+def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo: Path) -> dict:
+    cache = ("text", lecture, system, packages, repo)
+    if cache in tables.transcripts:
+        return tables.transcripts[cache]
+    out = {"lecture": lecture, "title": tables.titles.get(lecture, lecture), "marks": system,
+           "marks_label": SYSTEMS[system], "items": [], "stops": {}, "flags": [], "unplaced": [],
+           "elevenlabs_words": None, "window": {"start": None, "end": None}, "refusal": None}
+    schema = tables.manifest["schema"]
+    if schema != TABLES_FORMAT:
+        out["refusal"] = (f"These tables are {schema}. The running text shows a word a typed fix "
+                          "reaches into a neighbouring stop once, in the stop that owns it, and "
+                          f"only {TABLES_FORMAT} record those words.")
+        return out
+    try:
+        found = transcript_items(tables, lecture, packages)
+    except Refused as refusal:
+        out["refusal"] = f"No running text: {refusal}."
+        return out
+    stops = {stop["id"].rsplit("#", 1)[1]: stop for stop in found["package"]["stops"]}
+    rows = {row["stop"]: row for row in tables.stops if row["lecture"] == lecture}
+    words_of: dict[str, list[dict]] = defaultdict(list)
+    places: dict[str, list[int]] = defaultdict(list)
+    for n, item in enumerate(found["items"]):
+        if item["stop"] is not None:
+            places[item["stop"]].append(n)
+            if not item["marker"]:
+                words_of[item["stop"]].append(item)
+
+    notes, shown_in_a_stop = _reach_notes(rows, lecture)
+    blocks = {serial: _block(row, system, words_of.get(serial, []))
+              for serial, row in rows.items()}
+    merges, flags = _pairs(rows, stops)
+    info = {serial: _stop_info(row, lecture, system) for serial, row in rows.items()}
+    for outside, at_out, inside, at_in, word in merges:
+        kept = next((i for i in blocks[outside] if i["said_index"] == at_out
+                     and i["state"] != "extra"), None)
+        gone = next((i for i in blocks[inside] if i["said_index"] == at_in
+                     and i["state"] != "extra"), None)
+        if kept is None or gone is None or len(kept["stops"]) > 1:
+            continue
+        kept["stops"].append(inside)
+        kept["marks"] += gone["marks"]
+        kept["mark"] = "two-stops"
+        blocks[inside].remove(gone)
+        notes[outside].append(f"Its {_quoted([word])} is the same spoken word as #{inside}'s, at "
+                              "the edge of a trustworthy span: shown once, here.")
+        notes[inside].append(f"Its {_quoted([word])} is the same spoken word as #{outside}'s, at "
+                             f"the edge of a trustworthy span: shown once, in #{outside}.")
+    for flag in flags:
+        for serial in flag["stops"]:
+            info[serial]["flags"].append(flag["id"])
+            for item in blocks[serial]:
+                item["flags"].append(flag["id"])
+    for serial, at in places.items():
+        if serial in info and at != list(range(at[0], at[0] + len(at))):
+            notes[serial].append("Its words are split in the transcript by another stop's, at a "
+                                 "span edge; they are shown together, where its first one is.")
+
+    beside, gaps, reason = _elevenlabs_beside(found, repo)
+    items: list[dict] = []
+    placed: set[str] = set()
+    for item in found["items"]:
+        serial = item["stop"]
+        if serial is None:
+            if item["at"] not in shown_in_a_stop:
+                items.append(_never_asked(item, beside, gaps, reason))
+        elif serial not in placed and serial in blocks:
+            placed.add(serial)
+            items += blocks[serial]
+    flag_help = {flag["id"]: flag["help"] for flag in flags}
+    for item in items:
+        item["help"] = " ".join([_item_help(item, system)]
+                                + [flag_help[n] for n in item["flags"]])
+    for serial, listed in notes.items():
+        if serial in info:
+            info[serial]["notes"] = listed
+    out.update({"items": items, "stops": info, "flags": flags, "elevenlabs_words": reason,
+                "unplaced": [{"stop": serial, "start": entry["start"], "reason": entry["reason"]}
+                             for serial, entry in sorted(found["unplaced"].items())]})
+    tables.transcripts[cache] = out
+    return out
 
 
 # ---- Errors ----------------------------------------------------------------------------------
