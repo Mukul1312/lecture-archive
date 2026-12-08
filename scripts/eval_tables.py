@@ -97,7 +97,7 @@ HOSTED = REPO / "data/reference/analysis/hosted/elevenlabs"
 TIMING_IN_DOUBT = REPO / "data/reference/review/timing-in-doubt-2026-12-07.tsv"
 # The owner's trial accounts, as the review app's side listed them on 7 December 2026.
 TRIAL_IDS = ("mukul", "mukul-dualite")
-TRIAL_IDS_CONFIRMED = False         # Mukul has not confirmed the list
+TRIAL_IDS_CONFIRMED = True          # Mukul confirmed the list on 8 December 2026
 INDIC = ("sanskrit", "bengali")
 # The code that decides what the tables say. A table is traced to these files by their bytes.
 CODE_FILES = ("scripts/eval_tables.py", "scripts/word_errors.py", "scripts/review_import.py",

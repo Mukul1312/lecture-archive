@@ -373,7 +373,7 @@ class TrialTests(TableTests):
                           english["lecturer_el_errors_owner_trial"]), (1, 7, 0))
         rules = tables["manifest"]["rules"]
         self.assertEqual((rules["trial_ids"], rules["trial_ids_confirmed"]),
-                         (["mukul", "mukul-dualite"], False))
+                         (["mukul", "mukul-dualite"], True))
 
 
 class LanguageTableTests(TableTests):
