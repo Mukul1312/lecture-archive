@@ -24,10 +24,12 @@ REVISION = "0" * 40
 NOW = "2026-12-08T00:00:00Z"
 
 
-def example_export(folder: Path, edit_package=None, edit_answers=None) -> tuple[Path, Path]:
+def example_export(folder: Path, edit_package=None, edit_answers=None,
+                   edit_accepted=None) -> tuple[Path, Path]:
     """The format's example pair as (export folder, packages folder), optionally edited.
 
     After an edit every hash is renamed, so the pair still passes the import's checks.
+    `edit_accepted` is given the app's list and the answer records.
     """
     export = folder / "exports" / "2026-11-02T000000Z"
     export.mkdir(parents=True)
@@ -50,6 +52,9 @@ def example_export(folder: Path, edit_package=None, edit_answers=None) -> tuple[
         lines = answers.read_bytes().decode("utf-8").splitlines()
         answers.write_bytes(("\n".join(edit_answers(lines)) + "\n").encode("utf-8"))
     listed["answers"]["sha256"] = hashlib.sha256(answers.read_bytes()).hexdigest()
+    if edit_accepted:
+        edit_accepted(listed, [json.loads(line) for line in
+                               answers.read_bytes().decode("utf-8").splitlines() if line])
     accepted.write_text(json.dumps(listed, ensure_ascii=False), encoding="utf-8")
     return export, folder / "packages"
 
@@ -67,12 +72,51 @@ def label_first_stop_unknown(package: dict) -> None:
             word["language"] = "unknown"
 
 
-def heard(language: str):
-    """An answers edit: the reviewer names the language heard (`mixed` needs format 1.1)."""
+def heard(language: str, version: str = "1.1"):
+    """An answers edit: the reviewer names the language heard (`mixed` needs format 1.1,
+    `not-sure` 1.2)."""
     return lambda line: (line.replace('"schema": "review-answers/1.0"',
-                                      '"schema": "review-answers/1.1"')
+                                      f'"schema": "review-answers/{version}"')
                          .replace('"app_revision"',
                                   f'"spoken_language": "{language}", "app_revision"'))
+
+
+def on_record(prefix: str, **fields):
+    """An answers edit: set fields on the record whose id starts with `prefix`."""
+    def edit(lines):
+        out = []
+        for line in lines:
+            record = json.loads(line)
+            if record["id"].startswith(prefix):
+                record.update(fields)
+                line = json.dumps(record, ensure_ascii=False)
+            out.append(line)
+        return out
+    return edit
+
+
+def both(*edits):
+    """Several answers edits, one after another."""
+    def edit(lines):
+        for each in edits:
+            lines = each(lines)
+        return lines
+    return edit
+
+
+def widen_clip(serial: str, end: float):
+    """A package edit: stop `serial`'s clip runs on to `end` seconds."""
+    def edit(package):
+        next(s for s in package["stops"] if s["id"].endswith(f"#{serial}"))["context"]["end"] = end
+    return edit
+
+
+def everything_answered(listed: dict, records: list[dict]) -> None:
+    """An accepted-list edit: #0176, waiting for the supervisor, is listed as answered instead."""
+    for entry in listed["stops"]:
+        if entry["state"] == "needs-decision":
+            mine = [r for r in records if r["stop"] == entry["stop"]]
+            entry.update(state="answered", record=mine[-1]["id"])
 
 
 class TableTests(unittest.TestCase):
@@ -80,8 +124,10 @@ class TableTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
 
-    def tables(self, name="plain", edit_package=None, edit_answers=None, **options):
-        export, packages = example_export(self.folder / name, edit_package, edit_answers)
+    def tables(self, name="plain", edit_package=None, edit_answers=None, edit_accepted=None,
+               **options):
+        export, packages = example_export(self.folder / name, edit_package, edit_answers,
+                                          edit_accepted)
         return build(export, packages, revision=REVISION, now=NOW, **options)
 
     def stop(self, tables, serial):
@@ -478,6 +524,187 @@ class ConfidenceTests(unittest.TestCase):
         (folder / "hosted").mkdir()
         with self.assertRaisesRegex(ValueError, "refused"):
             build(export, packages, revision=REVISION, now=NOW, hosted=folder / "hosted")
+
+
+class ListeningTests(TableTests):
+    """Whether anyone heard a stop, read from every answer in the chain of the one that counts.
+
+    `clip_played_seconds` counts only audio played while that stop is on screen, and a clip runs a
+    few seconds either side of its words, so a stop is often heard in the clip of the stop before
+    it. Three classes (Mukul, 8 December 2026): played on its own screen in any answer of the
+    chain; if not, inside the clip of the stop that person answered just before, which played
+    long enough to reach this stop's end, counted and marked; neither, kept out of the figures in
+    a count of its own and sent back to the same reviewer.
+    """
+
+    def test_a_changed_answer_is_read_with_the_answers_it_replaced(self):
+        row = self.stop(self.tables(), "0088")       # answered twice by reviewer-01
+        self.assertEqual((row["answers_given"], row["active_seconds"], row["active_seconds_total"],
+                          row["active_seconds_first"], row["played_seconds"]),
+                         (2, 11.3, 20.0, 8.7, 10.5))
+        self.assertEqual((row["listening"], row["heard_in_clip_of"]), ("own-clip", None))
+
+    def test_played_on_an_earlier_answer_is_played(self):
+        # 75 real stops: the newest answer shows nothing played while an earlier one does.
+        row = self.stop(self.tables(edit_answers=on_record("2e9c55dd", clip_played_seconds=0)),
+                        "0088")
+        self.assertEqual((row["listening"], row["counts_in"], row["played_seconds"]),
+                         ("own-clip", "lecturer", 4.0))
+
+    def test_a_stop_heard_in_the_clip_answered_just_before_is_counted_and_marked(self):
+        # #0089 runs to 1223.054 s; #0088's clip, widened, starts at 1212.703 s and played 11 s.
+        tables = self.tables(edit_package=widen_clip("0088", end=1226.0),
+                             edit_answers=both(on_record("2ce7ac01", clip_played_seconds=0),
+                                               on_record("c1629c6e", clip_played_seconds=11.0)))
+        row = self.stop(tables, "0089")
+        self.assertEqual((row["listening"], row["heard_in_clip_of"], row["counts_in"]),
+                         ("neighbouring-clip", "0088", "lecturer"))
+        sanskrit = self.lecture(tables, "sanskrit")
+        self.assertEqual((sanskrit["neighbouring_clip_stops"], sanskrit["not_played_stops"]),
+                         (1, 0))
+        self.assertEqual(tables["manifest"]["listening"],
+                         {"own-clip": 6, "neighbouring-clip": 1, "not-played": 0})
+
+    def test_a_neighbouring_clip_that_stopped_before_reaching_the_stop_does_not_count(self):
+        # The same, but #0088's clip played 4 s: it stopped 6 s short of #0089's last word.
+        tables = self.tables(edit_package=widen_clip("0088", end=1226.0),
+                             edit_answers=on_record("2ce7ac01", clip_played_seconds=0))
+        row = self.stop(tables, "0089")
+        self.assertEqual((row["listening"], row["heard_in_clip_of"], row["counts_in"]),
+                         ("not-played", None, "not-played"))
+
+    def test_the_answer_just_before_is_found_by_time_not_by_the_text_of_the_time(self):
+        # 08:01:38.55 is after 08:01:38.5, though as text it sorts first. So #0088's answer is
+        # not the one just before #0089's, and its widened, well-played clip does not count.
+        tables = self.tables(edit_package=widen_clip("0088", end=1226.0),
+                             edit_answers=both(
+                                 on_record("2ce7ac01", clip_played_seconds=0,
+                                           answered_at="2026-11-02T08:01:38.5Z"),
+                                 on_record("c1629c6e", clip_played_seconds=11.0,
+                                           answered_at="2026-11-02T08:01:38.55Z")))
+        self.assertEqual(self.stop(tables, "0089")["listening"], "not-played")
+
+    def test_a_stop_outside_the_clip_answered_before_it_was_not_heard(self):
+        tables = self.tables(edit_answers=both(on_record("2ce7ac01", clip_played_seconds=0),
+                                               on_record("c1629c6e", clip_played_seconds=60.0)))
+        self.assertEqual(self.stop(tables, "0089")["listening"], "not-played")
+
+    def test_a_stop_nobody_played_stays_out_of_the_figures_in_its_own_count(self):
+        plain = self.tables("plain")
+        tables = self.tables("silent", edit_answers=on_record("2ce7ac01", clip_played_seconds=0))
+        row = self.stop(tables, "0089")
+        sanskrit, before = self.lecture(tables, "sanskrit"), self.lecture(plain, "sanskrit")
+        self.assertGreater(row["words_settled"], 0)
+        self.assertEqual((sanskrit["not_played_stops"], sanskrit["not_played_words"],
+                          sanskrit["not_played_el_errors"]),
+                         (1, row["words_settled"], row["el_errors"] or 0))
+        self.assertEqual(sanskrit["lecturer_words"],
+                         before["lecturer_words"] - row["words_settled"])
+        self.assertEqual(sanskrit["words_heard"], before["words_heard"])    # the import's total
+        self.assertEqual(tables["manifest"]["listening"],
+                         {"own-clip": 6, "neighbouring-clip": 0, "not-played": 1})
+        by_language = {e["language"]: e for e in tables["languages"]["languages"]}
+        self.assertEqual(by_language["sanskrit"]["not_played_stops"], 1)
+
+    def test_not_played_comes_after_timing_in_doubt_and_before_not_the_lecturer(self):
+        silent = on_record("8e64ff64", clip_played_seconds=0)      # #0130, "not the lecturer"
+        row = self.stop(self.tables("silent", edit_answers=silent), "0130")
+        self.assertEqual((row["listening"], row["counts_in"]), ("not-played", "not-played"))
+        doubted = self.tables("doubted", edit_answers=silent,
+                              timing_in_doubt=self.timing_list(("v1", "0130")))
+        self.assertEqual(self.stop(doubted, "0130")["counts_in"], "timing-in-doubt")
+
+    def test_a_stop_with_no_answer_that_counts_has_no_listening(self):
+        row = self.stop(self.tables(), "0176")
+        for field in ("listening", "answers_given", "active_seconds_total", "active_seconds_first",
+                      "played_seconds", "heard_in_clip_of"):
+            self.assertIsNone(row[field], field)
+
+    def test_an_answer_without_a_record_of_listening_is_refused_not_guessed(self):
+        def drop(lines):
+            return [json.dumps({k: v for k, v in json.loads(line).items()
+                                if k != "clip_played_seconds"}) if "2ce7ac01" in line else line
+                    for line in lines]
+        with self.assertRaisesRegex(ValueError, "refused.*clip_played_seconds"):
+            self.tables(edit_answers=drop)
+
+
+class CompletenessTests(TableTests):
+    """A stop is complete when the app lists an answer for it and rule D1 holds (answers 1.2).
+
+    On a stop labelled `unknown` the answer that counts must name the language, `not-sure`
+    included; a "not the lecturer" answer is exempt (Mukul, 8 December 2026). The tables' word
+    `complete` was the app's alone before.
+    """
+
+    def unknown(self, name, edit_answers=None, **options):
+        return self.tables(name, label_first_stop_unknown, edit_answers,
+                           everything_answered, **options)
+
+    def test_an_unknown_stop_answered_without_a_language_leaves_the_lecture_incomplete(self):
+        tables = self.unknown("silent")
+        row = self.stop(tables, "0001")
+        self.assertEqual((row["state"], row["language_missing"], row["complete"]),
+                         ("answered", True, False))
+        self.assertTrue(all(s["complete"] for s in tables["stops"] if s["stop"] != "0001"))
+        self.assertFalse(any(lecture["complete"] for lecture in tables["lectures"]))
+        self.assertEqual(self.lecture(tables, "unknown")["stops_missing_language"], 1)
+        by_language = {e["language"]: e for e in tables["languages"]["languages"]}
+        self.assertEqual(by_language["unknown"]["stops_missing_language"], 1)
+
+    def test_with_a_language_the_lecture_is_complete(self):
+        tables = self.unknown("named", on_stop("0001", heard("english")))
+        self.assertTrue(all(lecture["complete"] for lecture in tables["lectures"]))
+        self.assertEqual(self.lecture(tables, "unknown")["stops_missing_language"], 0)
+
+    def test_not_sure_completes_it_and_the_stop_stays_under_unknown(self):
+        tables = self.unknown("not-sure", on_stop("0001", heard("not-sure", "1.2")),
+                              unknown_as_heard=True)
+        row = self.stop(tables, "0001")
+        self.assertEqual((row["heard_language"], row["counted_as"], row["complete"]),
+                         ("not-sure", "unknown", True))
+        self.assertTrue(all(lecture["complete"] for lecture in tables["lectures"]))
+        self.assertNotIn("not-sure", {lecture["language"] for lecture in tables["lectures"]})
+
+    def test_not_the_lecturer_completes_it_without_a_language(self):
+        tables = self.unknown("elsewhere", on_record(
+            "6761ac77", answer={"kind": "not-lecturer", "heard": "questioner-or-other-speaker"}))
+        self.assertEqual(self.stop(tables, "0001")["language_missing"], False)
+        self.assertTrue(all(lecture["complete"] for lecture in tables["lectures"]))
+
+    def test_a_stop_waiting_for_a_decision_still_leaves_the_lecture_incomplete(self):
+        tables = self.tables()
+        self.assertEqual(self.stop(tables, "0176")["complete"], False)
+        self.assertFalse(any(lecture["complete"] for lecture in tables["lectures"]))
+
+
+class LanguageGivenTests(TableTests):
+    """Which answer of the chain first gave the language that counts, and whether its clip played.
+
+    Answering a stop again is the second round (Mukul, 8 December 2026: the reviewer may give the
+    language in the first round or the second), so the row says when the language came.
+    """
+
+    def given(self, *edits):
+        row = self.stop(self.tables(edit_answers=both(*edits)), "0088")
+        return (row["heard_language"], row["language_given_at"],
+                row["language_given_with_clip_played"])
+
+    def test_given_with_the_second_answer_while_its_clip_played(self):
+        self.assertEqual(self.given(on_record("2e9c55dd", spoken_language="sanskrit")),
+                         ("sanskrit", 2, True))
+
+    def test_given_with_the_second_answer_without_playing(self):
+        self.assertEqual(self.given(on_record("2e9c55dd", spoken_language="sanskrit",
+                                              clip_played_seconds=0)), ("sanskrit", 2, False))
+
+    def test_given_first_and_kept_is_the_first_answer(self):
+        self.assertEqual(self.given(on_record("c1629c6e", spoken_language="sanskrit"),
+                                    on_record("2e9c55dd", spoken_language="sanskrit",
+                                              clip_played_seconds=0)), ("sanskrit", 1, True))
+
+    def test_no_language_named_gives_nulls(self):
+        self.assertEqual(self.given(), (None, None, None))
 
 
 if __name__ == "__main__":

@@ -184,9 +184,9 @@ class CarriedOverTests(unittest.TestCase):
             import_lecture(answers, accepted, package, earlier=[self.V1], revision=REVISION)
 
 
-def with_package_edited(folder: Path, edit) -> tuple[Path, Path, Path]:
+def with_package_edited(folder: Path, edit, edit_answers=None) -> tuple[Path, Path, Path]:
     """The example export over an edited package, every hash renamed so the pair still checks."""
-    answers, accepted, original = example_export(folder)
+    answers, accepted, original = example_export(folder, edit_answers)
     package = json.loads(original.read_bytes().decode("utf-8"))
     edit(package)
     edited = folder / "package.json"
@@ -245,6 +245,53 @@ class UncheckedWordTests(unittest.TestCase):
         unknown = next(e for e in results["languages"] if e["language"] == "unknown")
         self.assertEqual((unknown["applied_stops"], unknown["reference_words"],
                           unknown["checked_share"]), (0, 0, 0.0))
+
+
+def first_stop_unknown(package: dict) -> None:
+    """Stop #0001 holds only ElevenLabs's words; real packages label such a stop `unknown`."""
+    package["stops"][0]["language"] = "unknown"
+    for word in package["transcript"]["words"]:
+        if word["stop"] == package["stops"][0]["id"]:
+            word["language"] = "unknown"
+
+
+def first_stop_heard_as(language: str):
+    """An answers edit: the answer at #0001 names `language`, in answers 1.2."""
+    def mark(line):
+        return (line.replace('"schema": "review-answers/1.0"', '"schema": "review-answers/1.2"')
+                .replace('"app_revision"', f'"spoken_language": "{language}", "app_revision"'))
+    return lambda lines: [mark(line) if '#0001"' in line else line for line in lines]
+
+
+class LanguageRuleTests(unittest.TestCase):
+    """Answers 1.2 (Mukul, 8 December 2026): on a stop labelled `unknown` the answer that counts
+    names the language, or says `not-sure`; without either the stop is incomplete (rule D1).
+
+    `not-sure` corrects nothing, so it is never counted as a correction, and it moves no stop:
+    the stop stays under `unknown`.
+    """
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+
+    def test_not_sure_is_not_a_correction_and_the_stop_stays_under_unknown(self):
+        results, summary = import_lecture(*with_package_edited(
+            self.folder, first_stop_unknown, first_stop_heard_as("not-sure")), revision=REVISION)
+        self.assertEqual((summary["corrections"], summary["not_sure"], summary["language_missing"]),
+                         ({}, 1, 0))
+        unknown = next(e for e in results["languages"] if e["language"] == "unknown")
+        self.assertEqual((unknown["applied_stops"], unknown["reference_words"]), (1, 7))
+
+    def test_an_unknown_stop_answered_without_a_language_is_counted_as_missing_one(self):
+        _, summary = import_lecture(*with_package_edited(self.folder, first_stop_unknown),
+                                    revision=REVISION)
+        self.assertEqual((summary["not_sure"], summary["language_missing"]), (0, 1))
+
+    def test_a_language_named_there_is_a_correction_as_before(self):
+        _, summary = import_lecture(*with_package_edited(
+            self.folder, first_stop_unknown, first_stop_heard_as("english")), revision=REVISION)
+        self.assertEqual((summary["corrections"], summary["language_missing"]),
+                         ({("unknown", "english"): 1}, 0))
 
 
 def agreement_retyped(folder: Path, typed: str) -> tuple[Path, Path, Path]:

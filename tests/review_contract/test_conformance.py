@@ -418,7 +418,8 @@ class NotSureOfTheLanguageTests(unittest.TestCase):
     def test_not_sure_is_allowed_on_a_stop_labelled_unknown(self):
         record = self.record()
         self.assertEqual(schema_errors("review-answers", record), [])
-        unknown = {sha("valid/package-bg-3-37-brisbane.json"): self.package_with_unknown_first_stop()}
+        unknown = {sha("valid/package-bg-3-37-brisbane.json"):
+                   self.package_with_unknown_first_stop()}
         self.assertEqual(answer_rules([record], unknown), [])
 
     def test_a10_not_sure_on_a_stop_with_a_language_label(self):
@@ -450,7 +451,8 @@ class NotSureOfTheLanguageTests(unittest.TestCase):
         self.assertTrue(language_missing(unknown, record))
         self.assertFalse(stop_complete("answered", unknown, record))
         # Still a valid answer: D1 says what is complete, it refuses nothing.
-        package = {sha("valid/package-bg-3-37-brisbane.json"): self.package_with_unknown_first_stop()}
+        package = {sha("valid/package-bg-3-37-brisbane.json"):
+                   self.package_with_unknown_first_stop()}
         self.assertEqual(schema_errors("review-answers", record), [])
         self.assertEqual(answer_rules([record], package), [])
 
