@@ -56,6 +56,161 @@ NO_RATE = {"mixed": "a stop heard as mixed holds more than one language",
 # How far a stop may reach past the end of its audio before it is called a timing problem.
 TAPE_TOLERANCE = 0.05
 
+# ---- What each label and code means -------------------------------------------------------------
+# Shown when a label is hovered or reached with the keyboard. The codes follow
+# contracts/review/README.md ("Kinds of stop", "Which answer counts"); the figure's terms follow
+# scripts/eval_estimate.py. `load` refuses tables holding a code with no entry in CODE_HELP.
+FIELD_HELP = {
+    # The stop panel's facts.
+    "Lecture": "The lecture this stop belongs to.",
+    "Stop": "The stop's number. A lecture's questions were built in versions; a later version "
+            "keeps every earlier stop under its number and adds new ones.",
+    "Words at": "Where the stop's own words sit in the recording, to a tenth of a second.",
+    "Clip plays": "What the player plays: the stop's words with up to 3 seconds either side, so "
+                  "the words can be heard arriving.",
+    "Kind": "Why this stop was asked. Hover the value for what this kind means.",
+    "Language": "\"Counts as\" is the language the figure files this stop under. \"Labelled\" is "
+                "the one its question was built with. They differ only when the reviewer heard "
+                "the stop as mixed, or the label was unknown and the reviewer named the "
+                "language. \"Heard as\" is the reviewer's own correction.",
+    "State": "Where the stop is in the review. Hover the value for what it means.",
+    "Answer": "The answer that counts at this stop, as the review app decided. Hover the value "
+              "for what it means.",
+    "Answered by": "The role of the person whose answer counts: reviewer, supervisor or owner. "
+                   "Names and ids are never shown.",
+    "Time on the stop": "How long that person actively spent on this stop in the review app.",
+    "Counts in": "Where this stop's words go. Only \"the lecturer\" is in the figure.",
+    "ElevenLabs errors (the import's count)": "ElevenLabs's errors at this stop as the figure "
+        "counts them, out of the words that were said. A romanisation a reader accepts, such as "
+        "krishna for kṛṣṇa, is forgiven.",
+    "Strict, nothing forgiven": "The same comparison with nothing forgiven, split into words "
+        "written wrong, said but missing, and written though nothing was said. The marks on the "
+        "texts come from this count, so it can be higher than the import's.",
+    "Published errors (the import's count)": "The same count for the archive's published "
+        "transcript: how close the human transcript is to what was said.",
+    "Timing in doubt": "Yes when this stop's words may not sit where its clip says. Its answer "
+                       "then stays out of the figure.",
+    "Folded letters wrong": "The letters ElevenLabs got wrong, counted with diacritics folded "
+                            "away and spaces removed, out of the letters said.",
+    # The stop panel's three texts.
+    "What was said (settled)": "The words the lecturer actually said here, as the answer that "
+                               "counts settled them. The two lines below are marked against it.",
+    "ElevenLabs": "What ElevenLabs wrote for this stretch, marked against what was said.",
+    "Published": "What the archive's published transcript has for this stretch, marked against "
+                 "what was said.",
+    "Language chip": "The language this stop counts under.",
+    # The marks.
+    "written as said": "The word matches what was said.",
+    "written wrong": "A word was written here, but not the word that was said.",
+    "written, nothing said": "A word was written where nothing was said.",
+    "said, not written": "A word was said but not written. The missing word is shown so you can "
+                         "see what is absent.",
+    "not counted": "A word the scoring rules drop, such as a filler like \"uh\".",
+    # Overview tiles.
+    "95% interval": "How far the rate would likely move had other lectures of the same kind been "
+                    "reviewed. It is not a statement about the whole archive, since these "
+                    "lectures were not drawn from it at random, and it knows nothing of "
+                    "reviewer error.",
+    "Share in the figure": "Of every word of this language in these lectures, the share the "
+                           "figure counts. The bars beside the chart show where the rest went.",
+    "Whole lectures only": "The figure again over only the lectures whose every stop is "
+                           "answered, with how many there are. A large difference would mean the "
+                           "unfinished lectures pull the figure.",
+    "\"Both are right\" not errors": "A second figure, labelled, in which stops answered \"both "
+        "are right\" are not charged to ElevenLabs, and how many errors that takes off. Which of "
+        "the two is the rate is not decided yet.",
+    "On the owner's trial": "Words in the figure whose answer is one of the owner's trial "
+                            "answers, and their share.",
+    "Pass mark": "The rate ElevenLabs would have to beat. None has been set.",
+    # Lectures.
+    "Stops answered": "Stops with an answer that counts (answered, checked or settled), of all "
+                      "the lecture's stops. \"whole\" means every stop is answered.",
+    "Owner's trial": "The share of this lecture's answered stops that are the owner's trial "
+                     "answers.",
+    "Lecture rate": "This lecture's own rate in the language, the lecturer's words only, with no "
+                    "interval. \"Raises\" or \"lowers the figure\" is how many points the "
+                    "language's figure moves with this lecture in it.",
+    # Errors tiles.
+    "Stops behind the figure": "The lecturer's settled stops in this language that have an "
+                               "ElevenLabs version, in every lecture, and how many of them rest "
+                               "on the owner's trial answers.",
+    "Errors, the import's count": "ElevenLabs's errors as the figure counts them, with a "
+                                  "romanisation a reader accepts forgiven.",
+    "Wrong words": "Words written, but not the word that was said, by the strict count.",
+    "Missing words": "Words said but not written, by the strict count.",
+    "Invented words": "Words written where nothing was said, by the strict count.",
+}
+
+CODE_HELP = {
+    # Kinds of stop.
+    "word-disagreement": "ElevenLabs and the published transcript wrote different words here. "
+                         "The reviewer saw both, unlabelled, and picked one, said both are "
+                         "right, or typed the right words.",
+    "agreement-sample": "ElevenLabs and the published transcript wrote exactly the same words. "
+                        "The reviewer saw one text and confirmed it or typed a fix, since both "
+                        "can be wrong in the same way.",
+    "single-version": "Only ElevenLabs has words here: the published transcript has nothing "
+                      "that lines up. The reviewer confirmed them or typed a fix.",
+    "verse-check": "A printed verse was matched to this passage. The reviewer said whether it is "
+                   "that verse and ticked the words actually recited.",
+    # Answers.
+    "confirmed": "The one text shown is right as heard.",
+    "chose-version": "Of the two versions, the reviewer picked the one that matches what was "
+                     "said.",
+    "both-right": "Both versions are acceptable, usually a spelling difference. The import "
+                  "settles the published words, so a different spelling is still charged to "
+                  "ElevenLabs.",
+    "typed-fix": "Neither text was right, so the reviewer typed what was said.",
+    "not-lecturer": "Someone else's words, noise or singing. Not counted for or against "
+                    "ElevenLabs.",
+    "verse-confirmed": "It is the suggested verse, and the ticked words were recited.",
+    "verse-different": "It is a different verse from the one suggested.",
+    "not-a-verse": "The passage is not a verse quotation.",
+    "cant-tell": "The reviewer could not make out what was said.",
+    "dont-know-language": "The reviewer does not know the language spoken here.",
+    "escalated": "The supervisor passed the stop to the owner to decide.",
+    "unanswered": "Nobody has answered this stop yet.",
+    # States.
+    "open": "No answer yet.",
+    "answered": "A reviewer's answer counts, and no supervisor has checked it.",
+    "checked": "A supervisor spot-checked the reviewer's answer, agreeing or correcting it.",
+    "needs-decision": "Waiting for the supervisor or the owner: the reviewer could not tell, did "
+                      "not know the language or flagged it, or the supervisor passed it on.",
+    "settled": "The supervisor or the owner decided the answer.",
+    # Where a stop counts.
+    "the lecturer": "The lecturer's words: in the figure.",
+    "not the lecturer": "Someone else's words, noise or singing: outside the figure.",
+    "timing in doubt": "Its words may not sit where its clip says: outside the figure.",
+    "nothing settled": "No answer has settled what was said: outside the figure.",
+    # Who answered.
+    "reviewer": "A reviewer on the team.",
+    "supervisor": "The supervisor, who checks and settles reviewers' answers.",
+    "owner": "The project's owner.",
+    "nobody": "Nobody has answered this stop yet.",
+    "team": "Answered by a member of the team.",
+    "owner's trial": "One of the owner's trial answers in the review app's development project. "
+                     "They count for measuring, and each figure says how many words rest on "
+                     "them.",
+}
+
+# The Stops table's columns: field, heading, and what the column holds.
+STOP_COLUMNS = (
+    ("lecture", "Lecture", "The lecture, by its short name."),
+    ("stop", "Stop", "The stop's number in its lecture."),
+    ("tape", "Tape", "Where the stop's words start in the recording."),
+    ("language", "Language", "The language this stop counts under."),
+    ("answer", "Answer", "The answer that counts. Open a stop and hover its answer for what it "
+                         "means."),
+    ("answer_from", "From", "Whether the answer came from the team or is one of the owner's "
+                            "trial answers."),
+    ("counts_in", "Counts in", "Where the stop's words go. Only \"the lecturer\" is in the "
+                               "figure."),
+    ("errors", "Errors", "ElevenLabs's errors at this stop as the figure counts them."),
+    ("words", "Words", "Words said at this stop, as settled."),
+    ("said", "Said", "What was said, as settled."),
+    ("elevenlabs", "ElevenLabs wrote", "What ElevenLabs wrote for this stretch."),
+)
+
 
 class Refused(Exception):
     """The tables cannot be shown as they are; the message says why."""
@@ -139,6 +294,12 @@ def load(folder: Path) -> Tables:
     if (len(stops), len(lectures)) != (rows["stops"], rows["lectures"]):
         raise Refused(f"the manifest names {rows['stops']} stops and {rows['lectures']} lecture "
                       f"rows; the files hold {len(stops)} and {len(lectures)}")
+    unexplained = sorted({row[field] for row in stops for field in ("kind", "state", "answer",
+                                                                    "by_role")
+                          if row[field] is not None and row[field] not in CODE_HELP})
+    if unexplained:
+        raise Refused(f"the tables hold {', '.join(unexplained)}, which the pages cannot explain: "
+                      "add each to CODE_HELP in scripts/eval_app/views.py")
 
     estimate, no_estimate = None, None
     if (folder / ESTIMATE).is_file():
@@ -642,41 +803,52 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
                                     for w in text.split()]})
         else:
             lines.append({"source": label, **marked(said, text)})
+    answer, role, counts = row["answer"] or "unanswered", row["by_role"] or "nobody", \
+        COUNTS_IN[row["counts_in"]]
+    trial = ("owner's trial" if row["trial_answer"] else
+             "team" if row["trial_answer"] is False else "")
+    # Each fact: its label, its value, and what the value means where it is a code.
     facts = [
-        ("Lecture", tables.titles.get(row["lecture"], row["lecture"])),
-        ("Stop", f"{row['stop']} (package version {row['package_version']})"),
-        ("Words at", f"{clock(row['start'], True)} to {clock(row['end'], True)}"),
-        ("Clip plays", f"{clock(row['clip_start'], True)} to {clock(row['clip_end'], True)}"),
-        ("Kind", row["kind"]),
+        ("Lecture", tables.titles.get(row["lecture"], row["lecture"]), None),
+        ("Stop", f"{row['stop']} (package version {row['package_version']})", None),
+        ("Words at", f"{clock(row['start'], True)} to {clock(row['end'], True)}", None),
+        ("Clip plays", f"{clock(row['clip_start'], True)} to {clock(row['clip_end'], True)}",
+         None),
+        ("Kind", row["kind"], CODE_HELP[row["kind"]]),
         ("Language", f"counts as {row['counted_as']}; labelled {row['language']}"
-                     + (f"; heard as {row['heard_language']}" if row["heard_language"] else "")),
-        ("State", row["state"]),
-        ("Answer", row["answer"] or "none"),
-        ("Answered by", (row["by_role"] or "nobody")
-                        + (" (the owner's trial)" if row["trial_answer"] else "")),
+                     + (f"; heard as {row['heard_language']}" if row["heard_language"] else ""),
+         None),
+        ("State", row["state"], CODE_HELP[row["state"]]),
+        ("Answer", answer, CODE_HELP[answer]),
+        ("Answered by", role + (" (the owner's trial)" if row["trial_answer"] else ""),
+         CODE_HELP[role] + (" " + CODE_HELP["owner's trial"] if row["trial_answer"] else "")),
         ("Time on the stop", f"{row['active_seconds']} s" if row["active_seconds"] is not None
-                             else ""),
-        ("Counts in", COUNTS_IN[row["counts_in"]]),
+                             else "", None),
+        ("Counts in", counts, CODE_HELP[counts]),
         ("ElevenLabs errors (the import's count)",
-         "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words"),
+         "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words",
+         None),
         ("Strict, nothing forgiven", "" if row["el_wrong"] is None else
-         f"{row['el_wrong']} wrong, {row['el_missing']} missing, {row['el_extra']} extra"),
+         f"{row['el_wrong']} wrong, {row['el_missing']} missing, {row['el_extra']} extra", None),
         ("Published errors (the import's count)",
-         "" if row["pub_errors"] is None else str(row["pub_errors"])),
+         "" if row["pub_errors"] is None else str(row["pub_errors"]), None),
         ("Timing in doubt", "yes: its answer stays out of the figure" if row["timing_in_doubt"]
-                            else "no"),
+                            else "no", None),
     ]
     if row["el_letter_errors"] is not None:
         facts.append(("Folded letters wrong", f"{row['el_letter_errors']} of "
-                      f"{row['letters_settled']} (diacritics folded away, spaces removed)"))
+                      f"{row['letters_settled']} (diacritics folded away, spaces removed)", None))
     return {"key": stop_key, "lecture": row["lecture"], "stop": row["stop"], "note": note,
             "where": where(tables, stop_key), "title": tables.titles.get(row["lecture"], ""),
             "tape": f"{clock(row['start'], True)} to {clock(row['end'], True)}",
-            "chips": [name(row["counted_as"]), COUNTS_IN[row["counts_in"]],
-                      row["answer"] or "unanswered",
-                      "owner's trial" if row["trial_answer"] else
-                      "team" if row["trial_answer"] is False else ""],
-            "lines": lines, "facts": [(label, value) for label, value in facts if value != ""]}
+            "chips": [{"text": text, "help": help}
+                      for text, help in ((name(row["counted_as"]), FIELD_HELP["Language chip"]),
+                                         (counts, CODE_HELP[counts]), (answer, CODE_HELP[answer]),
+                                         (trial, CODE_HELP.get(trial, ""))) if text],
+            "lines": [{**line, "help": FIELD_HELP[line["source"]]} for line in lines],
+            "facts": [{"label": label, "value": value, "help": FIELD_HELP[label],
+                       "value_help": value_help}
+                      for label, value, value_help in facts if value != ""]}
 
 
 # ---- Errors ----------------------------------------------------------------------------------

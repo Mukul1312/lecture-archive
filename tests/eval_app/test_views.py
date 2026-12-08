@@ -440,6 +440,41 @@ class Pages(Folder):
                          {"plain"})
 
 
+class Explanations(Folder):
+    """Every label and code on the pages can explain itself, and a new code cannot slip in."""
+
+    def test_every_code_the_review_contract_allows_is_explained(self):
+        from scripts.review_contract import FITS
+        codes = (set(FITS) | set().union(*FITS.values())
+                 | {"open", "answered", "checked", "needs-decision", "settled"}
+                 | {"reviewer", "supervisor", "owner"} | set(views.COUNTS_IN.values())
+                 | {"unanswered", "nobody", "team", "owner's trial"})
+        self.assertEqual(sorted(codes - set(views.CODE_HELP)), [])
+
+    def test_tables_holding_a_code_nobody_explained_are_refused(self):
+        write_tables(self.folder, stops=[*STOPS, stop("0008", 40.0, answer="shrugged")])
+        with self.assertRaisesRegex(views.Refused, "shrugged.*CODE_HELP"):
+            views.load(self.folder)
+
+    def test_the_stop_panel_explains_every_label_and_every_code(self):
+        write_tables(self.folder)
+        tables = views.load(self.folder)
+        for row in STOPS:
+            detail = views.stop_detail(tables, f"{row['lecture']}/{row['stop']}")
+            self.assertTrue(all(fact["help"] for fact in detail["facts"]))
+            coded = {fact["label"]: fact["value_help"] for fact in detail["facts"]
+                     if fact["label"] in ("Kind", "State", "Answer", "Answered by", "Counts in")}
+            self.assertEqual(len(coded), 5)
+            self.assertTrue(all(coded.values()))
+            self.assertTrue(all(chip["help"] for chip in detail["chips"]))
+            self.assertTrue(all(line["help"] for line in detail["lines"]))
+
+    def test_every_stop_column_is_a_field_of_the_stop_rows(self):
+        write_tables(self.folder)
+        row = views.stop_rows(views.load(self.folder))[0]
+        self.assertEqual([field for field, _, _ in views.STOP_COLUMNS if field not in row], [])
+
+
 class Clock(unittest.TestCase):
     def test_a_stop_under_a_second_long_does_not_read_as_no_time(self):
         self.assertEqual(views.clock(0.62), "0:00")

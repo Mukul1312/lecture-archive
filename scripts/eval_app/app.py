@@ -128,8 +128,18 @@ def build(tables, checked: int):
                              html.P(note, className="note") if note else None, *children],
                             className="panel wide" if wide else "panel")
 
-    def chip(text, kind=""):
-        return html.Span(text, className=f"chip {kind}".strip()) if text else None
+    def chip(text, kind="", explain=None):
+        if not text:
+            return None
+        if explain:
+            return html.Span(text, className=f"chip end {kind}".strip(), tabIndex=0,
+                             **{"data-tip": explain})
+        return html.Span(text, className=f"chip {kind}".strip())
+
+    def tip(text, explain=None, side=""):
+        """A label that explains itself on hover or keyboard focus; dotted underline marks it."""
+        return html.Span(text, className=f"tip {side}".strip(), tabIndex=0,
+                         **{"data-tip": explain or views.FIELD_HELP[text]})
 
     def swatch(language):
         return html.Span(className="swatch", style={"background": colour(language)})
@@ -266,7 +276,8 @@ def build(tables, checked: int):
         share = float(figure["share_in_figure"][:-1]) if figure["share_in_figure"] else 0
         owner = figure["owner_trial_words"] / figure["words"] if figure["words"] else 0
         value = ([html.Div(figure["rate"], className="tile-value"),
-                  html.Div(f"{figure['level']} interval {figure['interval']}"
+                  html.Div([tip(f"{figure['level']} interval", views.FIELD_HELP["95% interval"]),
+                            f" {figure['interval']}"]
                            if figure["interval"] else f"no interval: "
                            f"{figure['interval_reason']}", className="tile-sub")]
                  if figure["rate"] else
@@ -281,19 +292,20 @@ def build(tables, checked: int):
                                style={"width": f"{share}%", "background": colour(language)})],
                      className="meter", title=f"{figure['share_in_figure']} of the lectures' "
                                               f"words are in the figure"),
-            html.Div(f"{figure['share_in_figure']} of {figure['words_in_the_lectures']:,} words "
-                     "in these lectures", className="tile-small"),
+            html.Div(tip(f"{figure['share_in_figure']} of {figure['words_in_the_lectures']:,} "
+                         "words in these lectures", views.FIELD_HELP["Share in the figure"]),
+                     className="tile-small"),
             html.Dl([
-                html.Dt("Whole lectures only"),
+                html.Dt(tip("Whole lectures only")),
                 html.Dd(f"{whole['rate']} ({whole['lectures']})" if whole["rate"]
                         else "no rate"),
-                html.Dt("\"Both are right\" not errors"),
+                html.Dt(tip("\"Both are right\" not errors")),
                 html.Dd(f"{both['rate']}, {both['taken_off']:,} off" if both["rate"]
                         else "no rate", title="A labelled second figure: which is the rate is "
                                               "not decided."),
-                html.Dt("On the owner's trial"),
+                html.Dt(tip("On the owner's trial")),
                 html.Dd(f"{figure['owner_trial_words']:,} words ({100 * owner:.0f}%)"),
-                html.Dt("Pass mark"),
+                html.Dt(tip("Pass mark")),
                 html.Dd("none set" if figure["pass_mark"] is None else figure["pass_mark"],
                         title=figure["pass_mark_reason"]),
             ], className="tile-facts"),
@@ -377,8 +389,11 @@ def build(tables, checked: int):
                                for cell in [row["cells"][language]]
                                if cell and cell["rate"] is not None] + [0.01])
                 for language in views.FIGURE_LANGUAGES}
-        head = html.Tr([html.Th("Lecture"), html.Th("Stops answered"), html.Th("Owner's trial"),
-                        *[html.Th([swatch(language), views.name(language)])
+        head = html.Tr([html.Th("Lecture"), html.Th(tip("Stops answered")),
+                        html.Th(tip("Owner's trial")),
+                        *[html.Th([swatch(language),
+                                   tip(views.name(language), views.FIELD_HELP["Lecture rate"],
+                                       "end" if language == views.FIGURE_LANGUAGES[-1] else "")])
                           for language in views.FIGURE_LANGUAGES], html.Th("Open")])
         body = [html.Tr([
             html.Td([html.Div(row["short"], className="strong"),
@@ -443,10 +458,7 @@ def build(tables, checked: int):
                      page_size=60, sort_action="native")
 
     # ---- Stops ----------------------------------------------------------------------------------
-    stop_columns = [("lecture", "Lecture"), ("stop", "Stop"), ("tape", "Tape"),
-                    ("language", "Language"), ("answer", "Answer"), ("answer_from", "From"),
-                    ("counts_in", "Counts in"), ("errors", "Errors"), ("words", "Words"),
-                    ("said", "Said"), ("elevenlabs", "ElevenLabs wrote")]
+    stop_columns = [(field, label) for field, label, _ in views.STOP_COLUMNS]
 
     def stops_page(query):
         return html.Div([
@@ -478,7 +490,10 @@ def build(tables, checked: int):
                                            "column_id": "answer_from"},
                                     "color": "#9a3412"}],
                                filter_options={"placeholder_text": "filter",
-                                               "case": "insensitive"}),
+                                               "case": "insensitive"},
+                               tooltip_header={field: explain
+                                               for field, _, explain in views.STOP_COLUMNS},
+                               tooltip_delay=150, tooltip_duration=None),
                          className="panel flush"),
         ])
 
@@ -503,7 +518,7 @@ def build(tables, checked: int):
         lines = []
         for line in detail["lines"]:
             lines.append(html.Div([
-                html.Div(line["source"], className="line-label"),
+                html.Div(tip(line["source"], line["help"]), className="line-label"),
                 html.Div(html.Span(line["empty"], className="muted")
                          if line.get("counted") == "absent" else words(line["spans"]),
                          className="words"),
@@ -514,18 +529,25 @@ def build(tables, checked: int):
         title = html.Div([html.Div(detail["where"], className="drawer-name"),
                           html.Div(f"{detail['title']}, words at {detail['tape']}",
                                    className="muted"),
-                          html.Div([chip(text) for text in detail["chips"]], className="chips")])
+                          html.Div([chip(c["text"], explain=c["help"]) for c in detail["chips"]],
+                                   className="chips")])
         body = html.Div([
             html.Audio(src=f"/clip/{detail['lecture']}/{detail['stop']}.flac", controls=True,
                        preload="none", className="player"),
             html.Div(detail["note"], className="note boxed") if detail["note"] else None,
             html.Div(lines, className="texts"),
-            html.Div([html.Span(label, className=f"w w-{mark}") for mark, label in MARKS],
-                     className="marks-key"),
+            html.Div([html.Span(label, className=f"w w-{mark}" + (" end" if i >= 3 else ""),
+                                tabIndex=0, **{"data-tip": views.FIELD_HELP[label]})
+                      for i, (mark, label) in enumerate(MARKS)], className="marks-key"),
             html.P("Marks come from the strict alignment, which forgives nothing; hover a word "
                    "for how each of its tokens was counted.", className="muted"),
-            html.Dl([item for label, value in detail["facts"]
-                     for item in (html.Dt(label), html.Dd(value))], className="facts"),
+            html.Dl([item for fact in detail["facts"]
+                     for item in (html.Dt(tip(fact["label"], fact["help"])),
+                                  html.Dd(html.Span(fact["value"], className="tip"),
+                                          className="end", tabIndex=0,
+                                          **{"data-tip": fact["value_help"]})
+                                  if fact["value_help"] else html.Dd(fact["value"]))],
+                    className="facts"),
             window,
         ])
         return title, body
@@ -586,19 +608,20 @@ def build(tables, checked: int):
         found, made = pairs(language), found_runs(language)
         strict = found["pairs"] + made["missing_words"] + made["invented_words"]
 
-        def tile(label, value, sub):
-            return html.Section([html.Div(label, className="tile-label"),
+        def tile(label, value, sub, side=""):
+            return html.Section([html.Div(tip(label, side=side), className="tile-label"),
                                  html.Div(f"{value:,}", className="tile-value small"),
                                  html.Div(sub, className="tile-sub")], className="tile")
 
         share = lambda n: f"{100 * n / strict:.0f}% of the strict count" if strict else ""
         tiles = [
-            tile("Stops", found["stops"], f"{found['owner_trial']:,} answered in the owner's "
-                                          "trial"),
+            tile("Stops behind the figure", found["stops"],
+                 f"{found['owner_trial']:,} answered in the owner's trial"),
             tile("Errors, the import's count", found["el_errors"], "what the figure counts"),
             tile("Wrong words", found["pairs"], share(found["pairs"])),
             tile("Missing words", made["missing_words"], share(made["missing_words"])),
-            tile("Invented words", made["invented_words"], share(made["invented_words"])),
+            tile("Invented words", made["invented_words"], share(made["invented_words"]),
+                 side="end"),
         ]
         if not found["stops"]:
             return tiles, html.P(f"No settled stops of the lecturer in "

@@ -132,6 +132,18 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 .facts dt{color:var(--muted)}
 .facts dd{margin:0}
 
+/* Explanations. A dotted underline marks a label that explains itself on hover or keyboard
+   focus. The bubble is drawn here: no script, nothing fetched. `.end` opens it leftward, for
+   labels near the right edge. */
+.tip{text-decoration:underline dotted #9c9c9c;text-underline-offset:3px}
+[data-tip]{position:relative;cursor:help}
+[data-tip]:hover::after,[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:max-content;max-width:300px;padding:8px 10px;border-radius:6px;background:#191919;color:#f5f5f5;font-size:12.5px;font-weight:400;font-style:normal;line-height:1.45;letter-spacing:0;text-align:left;text-transform:none;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.18);pointer-events:none}
+[data-tip].end:hover::after,[data-tip].end:focus-visible::after{left:auto;right:0}
+/* A fact's value: the bubble starts at the word and stays inside the value's column. */
+.facts dd[data-tip]:hover::after,.facts dd[data-tip]:focus-visible::after{left:0;right:auto;max-width:100%}
+[data-tip]:focus-visible{outline:2px solid #338ced;outline-offset:2px;border-radius:3px}
+#stops-table .column-header-name{text-decoration:underline dotted #9c9c9c;text-underline-offset:3px;cursor:help}
+
 /* Word marks: colour and shape both carry the meaning; the text stays in ink. */
 .w{padding:1px 3px;margin-right:3px;border-radius:3px}
 .w-wrong{background:#fde9b3;text-decoration:underline wavy #b45309}

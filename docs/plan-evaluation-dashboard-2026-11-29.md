@@ -594,7 +594,7 @@ of the 344). The "not sure of the language" value he asked for is part of the fo
 
 **Built, tests passing, committed on `eval-app`, not pushed:** `scripts/eval_app/` with the
 Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into page content and has
-33 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
+38 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
 `app.py` is the Dash layout and callbacks, checked by hand. Nothing is written to `data/reference`.
 
 ```
@@ -650,6 +650,15 @@ every other language grey), always beside the language's name.
 - **Errors** has tiles for stops, the import's errors, and the wrong, missing and invented words.
   The tiles span every lecture. The lecture picker sits in the tape panel's own header, because
   it scopes the tape alone.
+
+**Every label explains itself.** Mukul asked for this after reading the stop panel. A dotted
+underline marks a label or code that explains itself on hover or keyboard focus. This covers every
+fact, chip, text line and mark in the stop panel, the Overview tiles, the Lectures headings, the
+Stops columns and the Errors tiles. The wording lives in `views.FIELD_HELP`, `CODE_HELP` and
+`STOP_COLUMNS`, and the codes follow `contracts/review/README.md`. `load` refuses tables holding a
+kind, state, answer or role with no explanation, and a test holds `CODE_HELP` to the review
+contract's whole vocabulary. A new answer kind from section 2c therefore stops the app with a
+message naming it, rather than showing an unexplained code.
 
 **Where it differs from section 8 as written, and why:**
 
