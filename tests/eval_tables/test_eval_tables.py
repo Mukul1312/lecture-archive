@@ -573,6 +573,15 @@ class ListeningTests(TableTests):
         self.assertEqual((row["listening"], row["heard_in_clip_of"], row["counts_in"]),
                          ("not-played", None, "not-played"))
 
+    def test_a_neighbouring_clip_played_exactly_to_the_stop_s_end_reaches_it(self):
+        # 1223.054 - 1212.703 is 10.351000000000113 in floating point. Times are in milliseconds,
+        # so the reach is 10.351 s, and a clip played that long reaches the stop (real case:
+        # Cc. Ādi 4.256-258 #0572, 7.2 s played against 7.2000000000000455).
+        tables = self.tables(edit_package=widen_clip("0088", end=1226.0),
+                             edit_answers=both(on_record("2ce7ac01", clip_played_seconds=0),
+                                               on_record("c1629c6e", clip_played_seconds=10.351)))
+        self.assertEqual(self.stop(tables, "0089")["listening"], "neighbouring-clip")
+
     def test_the_answer_just_before_is_found_by_time_not_by_the_text_of_the_time(self):
         # 08:01:38.55 is after 08:01:38.5, though as text it sorts first. So #0088's answer is
         # not the one just before #0089's, and its widened, well-played clip does not count.

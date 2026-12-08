@@ -727,6 +727,15 @@ def main(argv: list[str] | None = None) -> int:
     doubt = manifest["timing_in_doubt"]
     print(f"timing in doubt: {doubt['in_this_export']} stops of this export "
           f"({doubt['answered']} answered), outside the lecturer's figures")
+    heard = manifest["listening"]
+    print(f"listening: {heard['own-clip']} answers that count played their own clip; "
+          f"{heard['neighbouring-clip']} were heard in the clip answered just before (counted, "
+          f"marked); {heard['not-played']} have no record of being played (kept out, to go back "
+          "to the same reviewer)")
+    lectures = {row["lecture"]: row["complete"] for row in tables["lectures"]}
+    print(f"lectures complete (rule D1): {sum(lectures.values())} of {len(lectures)}; stops "
+          f"labelled unknown answered without a language: "
+          f"{sum(1 for row in stops if row['language_missing'])}")
     held = manifest["confidence"]
     print(f"ElevenLabs's confidence found for {held['stops_every_word_found']} of "
           f"{held['stops_with_elevenlabs_words']} stops where it has words")
