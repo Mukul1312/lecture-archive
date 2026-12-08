@@ -89,7 +89,8 @@ NO_RATE = {
     "mixed": "a stop heard as mixed holds more than one language, and no figure combines "
              "languages",
     "unknown": "these stops are labelled unknown and their reviewer named no language, or "
-               "nobody has answered them; they belong to no language's figure",
+               "was not sure of it, or nobody has answered them; they belong to no language's "
+               "figure",
 }
 NO_ARCHIVE = ("these lectures were not drawn at random from the archive, so they give no figure "
               "for the archive; that needs lectures chosen by a random draw")
