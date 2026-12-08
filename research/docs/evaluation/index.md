@@ -183,3 +183,9 @@ Ordered so that each step is small and needs the least of anyone's time.
   working in Chrome, the Lecture page proposed instead, why forking MeetEval is not easier, and
   what evidence each open decision needs. Its
   [link list](link-audit-lecture-view-2026-12-08.md) has 11 links, 8 of them opened.
+- [Evidence for the whole-lecture view](lecture-view-evidence-2026-12-08.md): added
+  8 December 2026. Decisions 2 to 7 measured: stops overlapping in time and the double count
+  (37 to 61 English errors charged twice to ElevenLabs), never-asked words (45% of the Sanskrit
+  text), missing context, how other viewers lay out a recording, MeetEval's notebook (does not
+  run), and where the audio is. Its [link list](link-audit-lecture-view-evidence-2026-12-08.md)
+  has 21 links, all opened.

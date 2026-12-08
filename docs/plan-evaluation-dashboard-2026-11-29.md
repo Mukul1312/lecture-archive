@@ -983,6 +983,30 @@ section. Slices, smallest first:
 its own chat, tests first. The Lecture page shows whatever the tables count, before or after
 that fix.
 
+**Step 2 done, 8 December 2026: the evidence is in
+`research/docs/evaluation/lecture-view-evidence-2026-12-08.md`.** In short, on the TRIAL
+export `2026-12-07T161906Z`:
+
+- **E1, decisions 3 and 7.** 782 English pairs overlap, and 4 of 36 read at random conflict.
+  ElevenLabs's English figure charges 37 to 61 errors twice, plus 22 for words it wrote just
+  outside the stop; this replaces 2h's 19 to 150. About 63 heard words are counted twice.
+  - Only a typed fix that reaches into a neighbour can be resolved mechanically.
+  - Span-edge and copy cases need a flag for a person.
+  - A word-order split can be two readings of one moment.
+- **E2, decision 4.** 5,320 published words belong to no stop: 17% of English, 45% of Sanskrit
+  and 28% of Bengali.
+  - 85% of them agree with ElevenLabs's word only after the scorer's folding: capitals,
+    punctuation, diacritics.
+  - 128 have no time and are counted nowhere.
+  - The Arrival address's 149 against 151 is explained.
+- **E3, decision 5.** Context cannot be relied on: 2,912 of 5,110 English agreement stops lack it
+  on at least one side, by the contract's own rule. The app then shows nothing on that side.
+- **E4, decision 2.** The viewers that show time and text together keep one clock, and a long
+  text is shown a part at a time or slows down. They do not settle where a page should end.
+- **E5, decision 6.** MeetEval's notebook does not run today: every cell fails in its kernel. It
+  read no file, and its kernel's own traffic could not be watched.
+- **E6.** The listening copies are on disk for the five lectures on package version 2 only.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
