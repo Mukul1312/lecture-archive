@@ -15,7 +15,8 @@ and run on the pages comes from that alignment.
 
 The look is a monitoring console's: a dark bar with the pages and the export, filters in one row
 above what they scope, figures in tiles, one chart per question, and a stop opening in a panel
-on the right so the list it came from stays in view. Colours are the dataviz skill's checked
+on the right so the list it came from stays in view. The panel closes on a click outside it,
+on Escape or on its x (`assets/drawer.js`). Colours are the dataviz skill's checked
 palette, one per language, always beside the language's name.
 """
 
@@ -174,7 +175,8 @@ def build(tables, checked: int):
         html.Main(id="page", className="page"),
         html.Aside([
             html.Div([html.Div(id="drawer-title", className="drawer-title"),
-                      html.Button("Close", id="drawer-close", n_clicks=0, className="close")],
+                      html.Button("×", id="drawer-close", n_clicks=0, className="close",
+                                  title="Close (Esc)", **{"aria-label": "Close"})],
                      className="drawer-head"),
             html.Div(id="drawer-body", className="drawer-body"),
         ], id="drawer", className="drawer"),
@@ -565,6 +567,8 @@ def build(tables, checked: int):
             return no_update, no_update, no_update
         return open_drawer(cell["row_id"])
 
+    # A click outside the panel, Escape and the x button close it in assets/drawer.js, which
+    # also clears the list's selection. The x closes it here too, in case that script fails.
     @app.callback(Output("drawer", "className", allow_duplicate=True),
                   Input("drawer-close", "n_clicks"), Input("url", "pathname"),
                   prevent_initial_call=True)

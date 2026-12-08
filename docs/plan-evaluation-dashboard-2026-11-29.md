@@ -709,6 +709,9 @@ errors as the errors taken off (English said 1,178; it is 162). A test now pins 
    and the clip plays.
 4. Errors: pick a lecture in the header of "Errors along the tape", click a dot; the stop and
    its neighbours open on the right.
+5. With a stop open, click another row: the panel moves to it. Click empty page, press Esc or
+   click the x: the panel closes. Click the same row again: it reopens, with the player at full
+   width.
 
 **Found on the tape, measured, not fixed: missing words a neighbouring stop also counts.** Stop
 0185 of the Arrival address (158.78 to 160.13 s) is settled "it is not anything of mine". Stop
