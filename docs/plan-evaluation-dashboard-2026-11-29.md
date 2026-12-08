@@ -1134,6 +1134,14 @@ was already the top bar's, so the block is `stop-context`.
 3. Click the row 0083 again: the panel comes back. Try 0221 for the 4:41 case.
 4. Errors, click a dot on the tape: the panel opens, with no neighbours list at its foot.
 
+**Found by Mukul after the commit, and fixed: the Overview was blank.** It drew the top bar and
+nothing else, not even the page tabs. Since `074e5a0` (2i), `views.COVERAGE` has had a part
+"nobody played them" (`not_played`) that `app.PARTS` gave no fill, so the Overview's callback
+stopped with a KeyError. This chat's Chrome check had begun on Stops and never opened the
+Overview. The part is now hatched grey, and a test holds every part of `views.COVERAGE` to a
+fill in `app.PARTS` (48 tests). All four pages were then opened in Chrome, with no errors in the
+console or the server's log.
+
 **Not done:** slices 2 to 6. The 4:41 case now shows itself in the panel (#0221 asks about
 "just" and settled "you have just" over #0080's place), but the panel counts nothing: the double
 count stays the separate chat's.

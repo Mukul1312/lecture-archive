@@ -409,6 +409,12 @@ class Pages(Folder):
                           ("in stops nobody has settled", 2)])
         self.assertAlmostEqual(sum(p["share"] for p in parts), 1.0)
 
+    def test_every_part_of_where_the_words_went_has_a_fill_on_the_overview(self):
+        # A part with no fill stopped the Overview with a KeyError once (tables 0.2's
+        # "not_played"); app.py imports Dash only inside build(), so this runs in .venv.
+        from scripts.eval_app import app
+        self.assertEqual([part for part, _ in views.COVERAGE if part not in app.PARTS], [])
+
     def test_words_nobody_played_are_a_part_of_their_own(self):
         parts = views.coverage({"in_the_lectures": 10, "in_the_figure": 6, "not_played": 4})
         self.assertEqual([(p["label"], p["words"]) for p in parts],

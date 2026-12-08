@@ -36,8 +36,11 @@ HERE = Path(__file__).resolve().parent
 COLOURS = {"english": "#257de0", "sanskrit": "#f47230", "bengali": "#00b894"}
 OTHER = "#9c9c9c"
 INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+# Where a language's words went, one fill per part of `views.COVERAGE` (a test holds them equal).
+# Words nobody played are hatched: the review did not cover them, as no solid grey says.
 PARTS = {"in_the_figure": None, "no_stop_asks_about": "#c2c2c2",
          "in_stops_with_nothing_settled": "#e1e1e1", "timing_in_doubt": "#fbb315",
+         "not_played": "repeating-linear-gradient(45deg, #c2c2c2 0 4px, #f4f4f4 4px 8px)",
          "no_elevenlabs_version": "#7a7a7a", "left_out_as_the_owners_trial": "#4d4d4d"}
 MARKS = (("correct", "written as said"), ("wrong", "written wrong"),
          ("extra", "written, nothing said"), ("missing", "said, not written"),
@@ -355,7 +358,7 @@ def build(tables, checked: int):
         for part in parts:
             fill = PARTS[part["part"]] or colour(language)
             light = part["part"] in ("no_stop_asks_about", "in_stops_with_nothing_settled",
-                                     "timing_in_doubt")
+                                     "timing_in_doubt", "not_played")
             blocks.append(html.Div(
                 f"{100 * part['share']:.0f}%" if part["share"] >= 0.09 else "",
                 className="segment", title=f"{part['label']}: {part['words']:,} words "
