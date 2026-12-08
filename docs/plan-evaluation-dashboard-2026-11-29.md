@@ -1148,9 +1148,12 @@ count stays the separate chat's.
 
 ## 2l. Update, 8 December 2026: the exact part of the double count (its own chat)
 
-**Built and committed, tests passing. Nothing under `data/reference` is written yet.** The
-tables on disk are still 0.2 and still hold the double count. They are rebuilt only after
-Mukul answers the two questions at the end of this section.
+**Built, committed and rebuilt; the app reads the new tables.** Mukul answered the two questions
+at the end of this section, and the tables were then rebuilt as 0.3.
+
+**The 0.2 tables of the export `2026-12-07T161906Z` are now in
+`data/reference/review/eval-tables-0.2/2026-12-07T161906Z/`**, with their estimate and Speech
+Data Explorer export. The evidence page's figures were measured on them.
 
 **The rule.** A settled text can hold words beyond its stop's own words: a typed fix types what
 the clip played, and the clip runs past the stop. For each such word:
@@ -1260,7 +1263,13 @@ outside this project. It is a trial export, and the routes below remain.
 - `tests/reaching_words`: 15 tests on real words. They cover #0185 and #0221 with their
   neighbours, kept words, an edge correction that reaches nothing, the #1483 numbering collision,
   BG 3.37 #0788's repeated words, the row round trip, and the refusal. Written before the
-  module, but first run once it existed, so not seen failing.
+  module, but first run once it existed.
+  - **Seen failing afterwards, at Mukul's request.** They were run once against a finder that
+    returns no reached words, its last line cut to `return {}`. 13 of the 15 failed: 3 at an
+    assertion and 10 at a `KeyError` for the reaching stop.
+  - **The 2 that passed are right to:** an edge correction that reaches nothing, and the refusal,
+    which happens before the cut.
+  - The file was then restored from git and matches `be5ff04`.
 - `tests/review_import`: 2 new tests, seen failing first, on the BG 3.37 example package of
   `contracts/review/examples/valid`: #0088's answer retyped to reach "lābho" of #0089, and
   #0175's agreement retyped.
@@ -1272,23 +1281,42 @@ outside this project. It is a trial export, and the routes below remain.
   `review_package`, `review_publish`, `review_republish` and `word_errors` (226 tests), all
   passing.
 
-**What follows from 0.3 before any rebuild.**
+**Two questions, asked of Mukul before anything was written under `data/reference`, and his
+answers:**
 
-- `eval_estimate` takes its format from `eval_tables`, so it now refuses the 0.2 tables on disk.
-- The app still reads only 0.2 (`views.TABLES_FORMAT`). It keeps working on the 0.2 tables and
-  would refuse 0.3.
+1. **How the tables are rebuilt.** As a new version, not over 0.2.
+   - **His answer:** yes, as proposed. Move the 0.2 folder to
+     `data/reference/review/eval-tables-0.2/`, keeping the export's folder name inside it, so
+     `app.py` can still open it by path. It goes outside `eval/` because the estimator and the
+     app take the newest folder there.
+   - **Then:** write 0.3, the estimate and the Speech Data Explorer export in the usual place.
+2. **Whether the app moves to 0.3.** **His answer:** yes. The Chrome check is on port 8061;
+   8060 belongs to another chat and is left alone.
 
-**Two questions for Mukul before anything is written under `data/reference`:**
+**Done that way, 8 December 2026:**
 
-1. **How the tables are rebuilt.** As a new version, not over 0.2. The proposal:
-   - Move the 0.2 folder, with its `estimate.json` and `sde/`, to
-     `data/reference/review/eval-tables-0.2/2026-12-07T161906Z/`. It goes outside `eval/`
-     because the estimator and the app take the newest folder in `eval/` by name.
-   - Then write 0.3 to the usual place, and run the estimator again (`--owner-trial count
-     --claim these-lectures`) and the Speech Data Explorer export.
-2. **Whether the app moves to 0.3.** If yes: `views.TABLES_FORMAT`, the app tests' fixture
-   format, and a check in Chrome on port 8061. If not, the app has to be pointed at the moved
-   0.2 folder.
+- **The 0.2 folder was moved,** and all 8 of its files are identical before and after.
+- **Tables 0.3** were written from clean code at `cc553ad` with the 0.2 build's command
+  (`--source gs://ssggsm-seva-review-dev-exports/exports/2026-12-07T161906Z
+  --count-unknown-as-heard`). Then the estimate was run (`--owner-trial count --claim
+  these-lectures`), and then `scripts.eval_export_sde`. The written figures are the in-memory
+  ones above: English 5.41% (3.16% to 9.28%), Sanskrit 29.97%, Bengali 22.16%.
+- **The app reads 0.3,** and still opens 0.2 when given its folder, as Mukul asked:
+  `views.OLDER_TABLES`.
+  - Both folders carry the same export name, so the top bar names the tables: "tables 0.3", or
+    an orange "tables 0.2" whose hover says what 0.2 counts twice.
+  - Anything else is refused.
+  - 51 app tests pass, the 48 before and 3 new, seen failing first.
+- **Seen in Chrome, on port 8061 (restarted):**
+  - The Overview gives 5.41%.
+  - Arrival address #0185 is "typed-fix, 0 errors, 3 words", and its panel's "What was said
+    (settled)" reads "it is not".
+  - The console showed no errors.
+  - The 0.2 folder, opened by path on a short-lived 8062, gives 5.66% with the orange chip and
+    its explanation. That server was then stopped.
+- **The panel does not show what was typed.** It shows the text as counted, so the reviewer's
+  "anything of mine" is not on it. Only the transcript line shows those words, under #0040 and
+  #0186. Showing a reached word once, in the stop that owns it, is slice 2's.
 
 ## 3. Rules that bind this work
 

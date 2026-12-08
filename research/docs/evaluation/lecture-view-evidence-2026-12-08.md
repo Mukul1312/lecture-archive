@@ -681,6 +681,11 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe <script>.py [export folder]
 The export folder defaults to `2026-12-07T161906Z`. The scripts only read files, and they write
 their own outputs beside themselves.
 
+**The figures on this page were measured on tables 0.2, which are now in
+`data/reference/review/eval-tables-0.2/2026-12-07T161906Z/`.** `data/reference/review/eval/` holds
+tables 0.3 since the fix of section 2l of the plan, so to rerun these figures, change
+`data/reference/review/eval` to `data/reference/review/eval-tables-0.2` in each script.
+
 | Script | Answers | Output |
 |---|---|---|
 | `show.py`, `show_clusters.py` | prints stops, their versions, answers and settled text, for reading | screen |
