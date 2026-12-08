@@ -21,6 +21,11 @@ on the right so the list it came from stays in view. The panel closes on a click
 on Escape or on its x (`assets/drawer.js`). Colours are the dataviz skill's checked
 palette, one per language, always beside the language's name.
 
+The Errors page opens with every lecture's errors, language by language (plan 2p): a row per
+lecture, a column per language, each cell the strict alignment's wrong, missing and invented words
+per word said on that language's own scale, with the figure's count as a tick. A cell opens its
+lecture on the Lecture page where that language's errors are thickest.
+
 The Lecture page is the tape grown into a reading view (plan 2j, decision 2): the tape is the
 strip at the top, and under it the lecture runs as text, a stretch at a time, each stop's words
 in an outline that opens the stop. Dragging across the strip (plotly's own select mode, across
@@ -103,6 +108,7 @@ def build(tables, checked: int):
     tape = lru_cache(None)(lambda lecture, marks: views.tape(tables, lecture, marks=marks))
     tape_length = lru_cache(None)(lambda lecture: views.tape_seconds(lecture, tables)[0])
     matrix = lru_cache(None)(lambda: views.lecture_matrix(tables))
+    by_lecture = lru_cache(None)(lambda: views.lecture_errors(tables))
 
     order = list(views.NAMES)
     languages = sorted({row["counted_as"] for row in tables.stops},
@@ -657,25 +663,117 @@ def build(tables, checked: int):
         return "drawer"
 
     # ---- Errors ---------------------------------------------------------------------------------
+    # First every lecture, language by language (`views.lecture_errors`, plan 2p); then, under the
+    # language picker that scopes them, one language's tiles, confused words and runs.
+    KIND_HELP = {"wrong": views.FIELD_HELP["Wrong words"],
+                 "missing": views.FIELD_HELP["Missing words"],
+                 "extra": views.FIELD_HELP["Invented words"]}
+    # Not "never above the strict count": at 5 stops of the 7 December export the scorer's own
+    # alignment counts more than the strict one does.
+    FIGURE_TICK = ("The figure's count: the errors the Overview's rate counts. It forgives a "
+                   "romanisation a reader accepts, such as krishna for kṛṣṇa, so in Sanskrit it "
+                   "is far below the strict count. At a few stops it is higher, where the "
+                   "scorer lines the words up differently.")
+
     def errors_page(_query):
         return html.Div([
             html.Div([html.H1("Errors"),
-                      html.P(["Where ElevenLabs goes wrong in the lecturer's stops. Wrong, "
-                              "missing and invented words come from the strict alignment, which "
-                              "forgives nothing; the figure forgives a romanisation a reader "
-                              "accepts. Key terms are step 10 and not on this page. One "
-                              "lecture's errors along its tape are on the ",
-                              dcc.Link("Lecture", href="/lecture"), " page."],
+                      html.P(["Where ElevenLabs goes wrong in the lecturer's stops: first every "
+                              "lecture, language by language, then one language's most-confused "
+                              "words and its invented and missing runs. Wrong, missing and "
+                              "invented words come from the strict alignment, which forgives "
+                              "nothing; the figure forgives a romanisation a reader accepts. Key "
+                              "terms are step 10 and not on this page. A lecture's errors along "
+                              "its tape are on the ", dcc.Link("Lecture", href="/lecture"),
+                              " page: click a lecture below to go there."],
                              className="lede")], className="page-head"),
+            errors_chart(),
             html.Div([
                 html.Label("Language", htmlFor="errors-language", className="filter-label"),
                 dcc.Dropdown(id="errors-language", options=language_options, value="english",
                              clearable=False, className="picker"),
-                html.Span("Every lecture: the lecturer's settled stops", className="count"),
+                html.Span("The tiles and tables below: one language, the lecturer's settled stops "
+                          "in every lecture", className="count"),
             ], className="filters"),
             html.Div(id="errors-tiles", className="tiles five"),
             html.Div(id="errors-content"),
         ])
+
+    def errors_chart():
+        found = by_lecture()
+        legend = html.Div(
+            [html.Span([html.Span(className=f"key block kind-{kind}"), tip(label, KIND_HELP[kind])])
+             for kind, label in views.KINDS]
+            + [html.Span([html.Span(className="key tick"),
+                          tip("the figure's count", FIGURE_TICK, side="end")])],
+            className="legend errs-legend")
+        last = len(found["languages"]) - 1
+        head = html.Tr([html.Th("Lecture")]
+                       + [html.Th(scale_head(entry), className="errs-td")
+                          for entry in found["languages"]])
+        body = [html.Tr([
+            html.Td([dcc.Link(row["short"], href=row["href"], className="strong",
+                              title="Open this lecture on the Lecture page, at its start"),
+                     html.Div(f"{row['title']}, {row['minutes']:.0f} min", className="muted")]),
+            *[errors_cell(row["cells"][entry["language"]], entry, n == last)
+              for n, entry in enumerate(found["languages"])],
+        ]) for row in found["rows"]]
+        return panel("Every lecture, language by language",
+                     html.Div(html.Table([html.Thead(head), html.Tbody(body)],
+                                         className="matrix errs"), className="scroll"),
+                     note=found["says"], tools=legend, wide=True)
+
+    def scale_head(entry):
+        """The language's name over its own scale, laid out as the cells' bars are."""
+        ticks = entry["ticks"]
+        if not ticks:
+            return [html.Div(entry["name"], className="errs-lang"),
+                    html.Div("counts only: no lecture has enough words for a rate",
+                             className="errs-scale-none")]
+        labels = [html.Span(text, style={"left": f"{100 * n / (len(ticks) - 1):.4g}%"})
+                  for n, text in enumerate(ticks)]
+        return [html.Div(entry["name"], className="errs-lang"),
+                html.Div([html.Div(labels, className="errs-scale"), html.Span()],
+                         className="errs-bar")]
+
+    def errors_cell(cell, entry, last):
+        """One lecture in one language. The whole cell opens the lecture on the Lecture page,
+        and its hover says both counts and where the click goes."""
+        side = " end" if last else ""
+        if cell["href"] is None:
+            return html.Td(html.Span(cell["text"], className="muted errs-empty" + side,
+                                     tabIndex=0, **{"data-tip": cell["help"]}),
+                           className="errs-td")
+        if cell["state"] == "no-words":
+            inner = html.Div(html.Span(cell["text"], className="muted"),
+                             className="errs-cell" + side, **{"data-tip": cell["help"]})
+            return html.Td(dcc.Link(inner, href=cell["href"], className="errs-link"),
+                           className="errs-td")
+        figure = html.Span([html.Span(className="key tick"), cell["figure_value"]],
+                           className="errs-figure")
+        if cell["state"] == "rate":
+            drawn = [segment for segment in cell["segments"] if segment["count"]]
+            marks = [html.Div(className=f"errs-seg kind-{segment['kind']}"
+                                        + (" data-end" if segment is drawn[-1] else ""),
+                              style={"left": f"{segment['left']:.3f}%",
+                                     "width": f"{segment['width']:.3f}%"})
+                     for segment in drawn]
+            track = html.Div([*marks, html.Div(className="errs-tick",
+                                               style={"left": f"{cell['tick']:.3f}%"})],
+                             className="errs-track",
+                             style={"backgroundSize": f"{100 / (len(entry['ticks']) - 1):.4f}% "
+                                                      "100%"})
+            top = html.Div([track, html.Span(cell["value"], className="errs-value")],
+                           className="errs-bar")
+        else:
+            top = html.Div([html.Span(cell["value"], className="strong"),
+                            html.Span(" too few words for a rate", className="muted")],
+                           className="errs-count")
+        inner = html.Div([top, html.Div([html.Span(cell["split"]), figure],
+                                        className="errs-bar errs-sub")],
+                         className="errs-cell" + side, **{"data-tip": cell["help"]})
+        return html.Td(dcc.Link(inner, href=cell["href"], className="errs-link"),
+                       className="errs-td")
 
     @app.callback(Output("errors-tiles", "children"), Output("errors-content", "children"),
                   Input("errors-language", "value"))
@@ -683,8 +781,9 @@ def build(tables, checked: int):
         found, made = pairs(language), found_runs(language)
         strict = found["pairs"] + made["missing_words"] + made["invented_words"]
 
-        def tile(label, value, sub, side=""):
-            return html.Section([html.Div(tip(label, side=side), className="tile-label"),
+        def tile(label, value, sub, side="", kind=None):
+            key = [html.Span(className=f"key block kind-{kind}")] if kind else []
+            return html.Section([html.Div(key + [tip(label, side=side)], className="tile-label"),
                                  html.Div(f"{value:,}", className="tile-value small"),
                                  html.Div(sub, className="tile-sub")], className="tile")
 
@@ -693,10 +792,11 @@ def build(tables, checked: int):
             tile("Stops behind the figure", found["stops"],
                  f"{found['owner_trial']:,} answered in the owner's trial"),
             tile("Errors, the import's count", found["el_errors"], "what the figure counts"),
-            tile("Wrong words", found["pairs"], share(found["pairs"])),
-            tile("Missing words", made["missing_words"], share(made["missing_words"])),
+            tile("Wrong words", found["pairs"], share(found["pairs"]), kind="wrong"),
+            tile("Missing words", made["missing_words"], share(made["missing_words"]),
+                 kind="missing"),
             tile("Invented words", made["invented_words"], share(made["invented_words"]),
-                 side="end"),
+                 side="end", kind="extra"),
         ]
         if not found["stops"]:
             return tiles, html.P(f"No settled stops of the lecturer in "

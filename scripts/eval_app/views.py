@@ -29,6 +29,7 @@ import hashlib
 import json
 import math
 import re
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -1963,12 +1964,18 @@ def where(tables: Tables, stop_key: str) -> str:
     return f"{tables.short.get(lecture, lecture)} #{stop}"
 
 
+def behind_the_figure(row: dict, language: str) -> bool:
+    """A stop behind the language's figure with a text to align: the lecturer's, settled, with an
+    ElevenLabs version."""
+    return (row["counted_as"] == language and row["counts_in"] == "lecturer"
+            and row["settled"] is not None and row["elevenlabs"] is not None)
+
+
 def figure_stops(tables: Tables, language: str):
-    """The stops behind a language's figure that have a text to align: the lecturer's, settled,
-    with an ElevenLabs version. Yields each with its alignment."""
+    """The stops behind a language's figure that have a text to align (`behind_the_figure`).
+    Yields each with its alignment."""
     for row in tables.stops:
-        if (row["counted_as"] == language and row["counts_in"] == "lecturer"
-                and row["settled"] is not None and row["elevenlabs"] is not None):
+        if behind_the_figure(row, language):
             reference, marks = marked_tokens(row["settled"])
             written = tokens(row["elevenlabs"])
             yield row, reference, marks, written, align(reference, written)
@@ -2051,6 +2058,180 @@ def runs(tables: Tables, language: str, limit: int = 40) -> dict:
             "invented_words": sum(len(t.split()) * c for t, c in found["extra"].items()),
             "missing_words": sum(len(t.split()) * c for t, c in found["missing"].items()),
             **totals}
+
+
+# ---- Errors: every lecture, language by language (plan 2p) ------------------------------------
+# The question: in each language, which lectures does ElevenLabs get most wrong, and is it words
+# written wrong, missed or invented? One row per lecture, one column per language, each cell its
+# lecture's own. Nothing adds languages together, and no rate is made over several lectures: that
+# is the estimator's, on the Overview.
+
+# The kinds the strict alignment splits errors into, in the bar's order, by the tables' column
+# (`el_wrong`, `el_missing`, `el_extra`) and the Errors page's word for each.
+KINDS = (("wrong", "wrong"), ("missing", "missing"), ("extra", "invented"))
+# A language's scale runs in the smallest of these steps, in points, that reaches its highest
+# rate in four steps or fewer: at five, "80%" and "100%" stood against each other in Chrome.
+SCALE_STEPS = (1, 2, 5, 10, 20, 25, 50, 100, 200, 500)
+SCALE_MOST = 4
+
+
+def scale(highest: float) -> dict:
+    """A round scale for rates up to `highest`: its `top` as a share, and its tick labels."""
+    points = round(100 * highest, 6)
+    for size in SCALE_STEPS:
+        steps = max(1, math.ceil(points / size))
+        if steps <= SCALE_MOST:
+            break
+    return {"top": steps * size / 100,
+            "ticks": ["0"] + [f"{k * size}%" for k in range(1, steps + 1)]}
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count:,} {word}{'' if count == 1 else 's'}"
+
+
+def _strict(row: dict) -> int:
+    return row["el_wrong"] + row["el_missing"] + row["el_extra"]
+
+
+def _thickest(rows: list[dict], seconds: float) -> tuple[int, float, float]:
+    """The stretch of the Lecture page's first length (`stretch`) that holds the most of these
+    stops' strict errors, by where each stop starts: (errors, start, end).
+
+    A stretch holding the most can always be slid to start at an erring stop, so those starts are
+    tried, and the earliest wins a tie. The errors it holds are then centred in it when that loses
+    none, so the text shows what leads up to them. (0, 0, 0) when there are no errors."""
+    rows = sorted(rows, key=lambda row: row["start"])
+    starts = [row["start"] for row in rows]
+    running = [0]
+    for row in rows:
+        running.append(running[-1] + _strict(row))
+
+    def held(start: float, end: float) -> int:
+        return running[bisect_left(starts, end)] - running[bisect_left(starts, start)]
+
+    best = (0, 0.0, 0.0)
+    for row in rows:
+        if _strict(row):
+            start, end = stretch(row["start"], seconds)
+            if held(start, end) > best[0]:
+                best = (held(start, end), start, end)
+    count, start, end = best
+    if not count:
+        return best
+    inside = [row["start"] for row in rows if _strict(row) and start <= row["start"] < end]
+    centred = stretch((inside[0] + inside[-1] - (end - start)) / 2, seconds, end - start)
+    return (count, *centred) if held(*centred) == count else best
+
+
+def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] | None,
+                  minimum: int, clips: Path) -> dict:
+    language_name, short = name(language), tables.short[lecture]
+    counts = {"stops": 0, "words": 0, "wrong": 0, "missing": 0, "invented": 0, "strict": 0,
+              "figure": 0, "owner_trial": 0}
+    cell = {"state": None, "text": None, **counts, "strict_rate": None, "figure_rate": None,
+            "value": None, "figure_value": None, "split": None, "segments": [], "tick": None,
+            "help": None, "href": None}
+    if rows is None:
+        return dict(cell, state="no-stops", text=f"no {language_name} stops",
+                    help=f"{short}: no stop of this lecture counts as {language_name}.")
+    seconds = tape_seconds(lecture, tables, clips)[0]
+    start = {"lecture": lecture, "marks": "elevenlabs"}
+    first, last = stretch(0.0, seconds)
+    beginning = "/lecture" + address(dict(start, start=first, end=last))
+    if not rows:
+        return dict(cell, state="no-words", text="no words in the figure yet", href=beginning,
+                    help=f"{short}, {language_name}: none of the lecturer's stops in "
+                         f"{language_name} is settled with an ElevenLabs version yet.")
+    cell.update(stops=len(rows), words=sum(row["words_settled"] for row in rows),
+                wrong=sum(row["el_wrong"] for row in rows),
+                missing=sum(row["el_missing"] for row in rows),
+                invented=sum(row["el_extra"] for row in rows),
+                figure=sum(row["el_errors"] for row in rows),
+                owner_trial=sum(bool(row["trial_answer"]) for row in rows))
+    cell["strict"] = cell["wrong"] + cell["missing"] + cell["invented"]
+    words, strict, figure = cell["words"], cell["strict"], cell["figure"]
+    cell["split"] = ", ".join(f"{cell[part]:,} {label}"
+                              for part, label in zip(("wrong", "missing", "invented"),
+                                                     (label for _, label in KINDS)))
+    if words >= minimum:
+        cell.update(state="rate", strict_rate=strict / words, figure_rate=figure / words,
+                    value=percent(strict / words, 1), figure_value=percent(figure / words, 1))
+        strict_said = f"{_plural(strict, 'error')} in {_plural(words, 'word')} ({cell['value']})"
+        figure_said = f"{figure:,} ({cell['figure_value']})"
+        too_few = ""
+    else:
+        cell.update(state="count", value=f"{strict:,} in {_plural(words, 'word')}",
+                    figure_value=f"{figure:,}")
+        strict_said = f"{_plural(strict, 'error')} in {_plural(words, 'word')}"
+        figure_said = f"{figure:,}"
+        too_few = (f" It has too few words for a rate: {_plural(words, 'word')}, and a rate needs "
+                   f"{minimum}.")
+    owner = cell["owner_trial"]
+    trial = (f" {owner:,} of {_plural(len(rows), 'stop')} {'rests' if owner == 1 else 'rest'} on "
+             "the owner's trial." if owner else "")
+    held, low, high = _thickest(rows, seconds)
+    if held:
+        cell["href"] = "/lecture" + address(dict(start, start=low, end=high))
+        click = (f" Click to open it on the Lecture page at {clock(low)} to {clock(high)}, the "
+                 f"stretch with the most {language_name} errors ({held:,}).")
+    else:
+        cell["href"] = beginning
+        click = " Click to open it on the Lecture page at its start."
+    cell["help"] = (f"{short}, {language_name}. By the strict alignment, nothing forgiven: "
+                    f"{strict_said}: {cell['split']}. The figure's count, which forgives a "
+                    f"romanisation a reader accepts: {figure_said}.{too_few}{trial}{click}")
+    return cell
+
+
+def lecture_errors(tables: Tables, clips: Path = CLIPS) -> dict:
+    """Every lecture's errors in each language, for the Errors page's chart.
+
+    Each cell is one lecture in one language: the strict alignment's errors split into wrong,
+    missing and invented words, the figure's count beside them, and where a click goes. A
+    lecture with fewer words than the Overview's minimum has counts and no rate. Each language
+    has its own `scale`, from its highest lecture rate, so its split can be read; the columns
+    are not to be compared by length, and `says` tells the reader so."""
+    minimum = tables.manifest["rules"]["minimum_words_for_a_rate"]
+    present = {(row["lecture"], row["counted_as"]) for row in tables.stops}
+    found: dict[tuple, list[dict]] = defaultdict(list)
+    for row in tables.stops:
+        if row["counted_as"] in FIGURE_LANGUAGES and behind_the_figure(row, row["counted_as"]):
+            found[(row["lecture"], row["counted_as"])].append(row)
+    minutes: dict[str, float] = defaultdict(float)
+    for row in tables.lectures:
+        minutes[row["lecture"]] = max(minutes[row["lecture"]], row["minutes"])
+    rows = []
+    for lecture in sorted(tables.titles, key=lambda one: tables.short[one]):
+        cells = {language: _lecture_cell(tables, lecture, language,
+                                         found.get((lecture, language), [])
+                                         if (lecture, language) in present else None,
+                                         minimum, clips)
+                 for language in FIGURE_LANGUAGES}
+        rows.append({"lecture": lecture, "short": tables.short[lecture],
+                     "title": tables.titles[lecture], "minutes": minutes[lecture],
+                     "href": "/lecture?" + urlencode({"lecture": lecture}), "cells": cells})
+    languages = []
+    for language in FIGURE_LANGUAGES:
+        rated = [row["cells"][language] for row in rows
+                 if row["cells"][language]["state"] == "rate"]
+        drawn = scale(max(cell["strict_rate"] for cell in rated)) if rated else {"top": None,
+                                                                                 "ticks": []}
+        for cell in rated:
+            left = 0.0
+            for (column, label), part in zip(KINDS, ("wrong", "missing", "invented")):
+                width = 100 * cell[part] / cell["words"] / drawn["top"]
+                cell["segments"].append({"kind": column, "label": label, "count": cell[part],
+                                         "left": left, "width": width})
+                left += width
+            cell["tick"] = 100 * cell["figure_rate"] / drawn["top"]
+        languages.append({"language": language, "name": name(language), **drawn,
+                          "rated": len(rated)})
+    says = ("Bars: errors per word said by the strict alignment, which forgives nothing. Each "
+            "language has its own scale: compare lectures down a column, not across. The tick is "
+            "the figure's count, which forgives a romanisation a reader accepts. Under "
+            f"{minimum} words, counts and no rate, as on the Overview.")
+    return {"languages": languages, "rows": rows, "minimum": minimum, "says": says}
 
 
 def tape_seconds(lecture: str, tables: Tables, clips: Path = CLIPS) -> tuple[float, str]:

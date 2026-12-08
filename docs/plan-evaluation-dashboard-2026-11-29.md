@@ -1792,6 +1792,182 @@ steps, all written first. The first run of the 9
 `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and 'Step 4'), then sections
 2k to 2o. Then do Step 4, slice 5 only."
 
+## 2p. Update, 9 December 2026: every lecture's errors, language by language, on Errors (its own chat)
+
+**Built, tests passing, checked in Chrome, committed and not pushed.**
+
+**The need, in Mukul's words:** "It's difficult to comprehend the error analytics of all
+lectures grouped by language." Slice 3 (2n) moved the tape chart to the Lecture page, and the
+Errors page was left with no chart. Nothing showed the errors of every lecture, one language at
+a time.
+
+**The question the page must answer.** "In each language, which lectures does ElevenLabs get
+most wrong? Is it wrong words, missing words or invented words? Then take me there." The design
+was chosen from that question, with the `ui-ux-design` skill and the dataviz skill's guide to
+choosing a form. Three readings were offered:
+
+1. **Every lecture's tape, for one language.** Rejected. A tape answers "where in this lecture",
+   and a minute in one lecture has no counterpart in another, so ten tapes stacked cannot be
+   compared. Each tape is already on its own lecture's page.
+2. **For each lecture, the languages side by side, split into wrong, missing and invented.**
+   Chosen.
+3. **The old one-lecture chart back.** Rejected. It shows one lecture, and the need is all of
+   them.
+
+**What was built.** At the top of the Errors page is a panel, "Every lecture, language by
+language". It is a grid with one row per lecture and one column per language.
+
+- **Each cell is a bar of that lecture's errors per word in that language,** split into wrong,
+  missing and invented. Its rate is printed beside it, and the counts are written under it
+  ("64 wrong, 17 missing, 4 invented").
+- **Each language has its own scale,** with round ticks: English 0 to 15%, Sanskrit 0 to 100%,
+  Bengali 0 to 40%. You compare lectures down a column, never across a row; the panel's note says
+  so. One scale for all three would squash English's whole range, 2.6% to 12.6%, into the first
+  eighth of the bar, where the split cannot be read. The Overview's chart already sets the
+  languages on one axis, with intervals.
+- **The bar is the strict alignment's count. The figure's count is a tick on the same bar,**
+  with its rate under the bar. Only the strict alignment splits errors into wrong, missing and
+  invented. The figure's count forgives a romanisation a reader accepts, so the two are far
+  apart in Sanskrit and Bengali, and the chart shows both rather than picking one:
+
+  | Language | Strict count (the bar) | Figure's count (the tick) | Words |
+  |---|---|---|---|
+  | English | 1,294 | 1,269 | 23,442 |
+  | Sanskrit | 1,122 | 529 | 1,765 |
+  | Bengali | 232 | 148 | 668 |
+
+  The figure's counts and words are the Overview's exactly, in all three languages (checked).
+- **A click opens the Lecture page on that lecture,** with ElevenLabs's errors marked, at the
+  two minutes holding the most errors in that language. So a click on BG 3.37's Sanskrit cell
+  lands on its verse, at 15:07 to 17:07. A lecture with no errors in the language opens at its
+  start, and the lecture's name opens it at its start. The cell's hover says where the click
+  goes and why.
+- **The hover on each cell** names both counts, the split, the owner's trial and where a click
+  goes. BG 3.37's Sanskrit cell: "By the strict alignment, nothing forgiven: 183 errors in 345
+  words (53.0%): 130 wrong, 24 missing, 29 invented. The figure's count, which forgives a
+  romanisation a reader accepts: 99 (28.7%). 114 of 116 stops rest on the owner's trial. Click
+  to open it on the Lecture page at 15:07 to 17:07, the stretch with the most Sanskrit errors
+  (32).
+- **The kinds' colours** are the ones the app already uses for those marks in the text: amber
+  for wrong, blue for missing, red for invented. Languages are not coloured on this page, so the
+  blue of "missing" does not clash with English's blue elsewhere. The dataviz validator passed
+  the three, adjacent and all pairs. Its contrast warning for amber is answered by the counts
+  printed in every cell. The Wrong, Missing and Invented tiles below now carry the same keys.
+- The language picker, the tiles and the tables below are unchanged. Their row of controls now
+  says that they cover one language, and the chart does not move when the picker changes.
+
+**The rules that are not design choices, and how each is met.**
+
+- **English, Sanskrit and Bengali are never combined.** Each cell is one lecture in one
+  language, and each scale is one language's. No figure on the chart adds two languages. A test
+  checks that each language's cells add up to that language's own counts on the Errors page.
+- **The chart says which count it shows.** The note under the title says the bars are the
+  strict alignment's count and the tick is the figure's. The legend names both, and every cell's
+  hover gives both.
+- **Too few words for a rate: a count instead, by the Overview's rule.** The minimum is read
+  from the tables (`rules.minimum_words_for_a_rate`, 100), not written into the app. Such a cell
+  reads "8 in 31 words, too few words for a rate", with no bar. Seven Bengali cells are counts;
+  only Cc. Ādi 4.256-258 (36.9%) and Cc. Ādi 9.46 (26.1%) have enough Bengali for a rate.
+- **A click leads to that lecture on the Lecture page**, through the address of 2o
+  (`/lecture?lecture=…&marks=elevenlabs&from=…&to=…`).
+- **No reviewer id reaches the chart** (tested), as on the rest of the page.
+
+**What it shows on today's tables (0.3).**
+
+- **English:** strict 2.6% (BG 3.37) to 12.6% (Evening darshan). The figure's count equals the
+  strict one in 7 lectures and is 1 below it in 2. The exception is Cc. Ādi 4.256-258: 210
+  strict against 187.
+- **Sanskrit:** strict 53.0% to 86.4%, figure 16.7% to 43.8%, in 9 lectures. Arrival address has
+  no Sanskrit stops. Of the 1,122 strict errors, 831 are wrong words, 207 missing and 84
+  invented.
+- **Bengali:** 175 wrong, 45 missing and 12 invented strict errors. Arrival address has no
+  Bengali stops.
+
+**Code.**
+
+- `views.lecture_errors(tables)` builds the whole chart as data: the languages with their scales,
+  the rows, the minimum and the note. Each cell has its state, text, counts, rates, segments,
+  tick, hover and link. `app.py` only lays it out, as HTML bars rather than a plotly figure, so
+  each cell can be a link with a hover that also opens on keyboard focus.
+- `views.scale` picks the round scale: at most four steps of 1, 2, 5, 10, 20, 25, 50, 100, 200 or
+  500 points.
+- `views.behind_the_figure` is the test of whether a stop is one the figure counts. It was taken
+  out of `figure_stops` so that the chart and the figure share it.
+- `_thickest` finds the two minutes with the most errors, as described below.
+
+**A defect, found by checking against brute force.** The first `_thickest` tried only the
+stretches the Lecture page's dots move to, a quarter of the way in. On Evening darshan's English
+it reported 74 errors as the most in two minutes, where another stretch held 81. A test was
+changed to reproduce it, seen failing, and the code fixed.
+
+- The most errors in a fixed length are always reached by a stretch that starts at an erring
+  stop, so those are the candidates, counted with prefix sums and `bisect`.
+- The winner is then centred on the errors it holds, if that keeps them all.
+- After the fix, a brute force over every whole-second start matched every cell of the real
+  tables, with 0 mismatches.
+
+**Checked in Chrome** (the Claude in Chrome extension, on port 8062, `ui-ux-design` skill
+loaded). Each of these was done in the browser and seen working:
+
+- the page renders with 10 rows, 63 segments and 21 ticks;
+- hovers on a Sanskrit cell, a Bengali cell at the right edge and the legend: the last two open
+  to the left, inside the panel;
+- a click on BG 3.37's Sanskrit cell opened the Lecture page at 15:07 to 17:07, with the band
+  over the cluster of Sanskrit stops and the text on the verse; Back returned to Errors;
+- a lecture's name opened it at 0:00 to 2:00;
+- Tab moves through the 28 cell links, each with an outline and its hover;
+- the picker set to Sanskrit: the tiles equal the Sanskrit column's sums, and the chart does not
+  change;
+- the stop panel still opens from a confused-words row and closes on Escape;
+- the page at 720 px wide: the grid scrolls inside its panel, not the page;
+- the Overview, Lectures and Stops pages still render, with no console errors on any page. The
+  chart's figures match the Lectures page (Arrival class: English 4.7%, Sanskrit 20.8%, Bengali
+  "8 in 31 words").
+
+**Found in Chrome and fixed.**
+
+| Found | Fix |
+|---|---|
+| Sanskrit's scale, in steps of 20, crowded "80%" into "100%" | At most four steps (test first) |
+| The hover had a doubled colon after the rate | Reworded (test first) |
+| The legend said the figure's count is never above the strict one. It is, at 5 stops, where the scorer lines the words up differently | The legend now says it forgives romanisation, without that claim |
+| The note under the title was long | Cut down |
+| The tiles for Wrong, Missing and Invented had no key to the chart's colours | Each carries its key |
+| At 720 px the lecture names wrapped to five lines, and "75%" ran into "100%" | The name column keeps 170 px, and a scale under 180 px shows only its ends |
+
+**Limits.**
+
+- **The scales differ by language on purpose.** A Sanskrit bar as long as an English one is not
+  as bad or as good; the note says so, but a reader skimming may still compare across.
+- **The two minutes are a fixed length.** A cluster longer than two minutes is opened at its
+  densest two minutes, not whole.
+- The Chrome extension was first not connected. A headless Chrome was tried and dropped at
+  Mukul's word ("No lets stay on chrome"), and every check above was then done with the
+  extension.
+- **Touch** was not checked. The layout is laid out by eye; only the data has tests.
+
+**Tests:** 86 in `tests/eval_app`, the 78 before and 8 new in `ErrorsByLecture`. All were
+written first and seen failing (`lecture_errors` did not exist), as were the two fixes from
+Chrome. `write_tables` in the tests now writes the minimum into the manifest's rules.
+
+**Not done here:** nothing was written under `data/reference`, and nothing was pushed. The app
+ran on 8062; 8061 and 8063 were left alone. This does not change the order of work: next is
+still Step 4, slice 5 (2o).
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 86 tests, OK.
+2. Start the app: `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8062`.
+3. Open `http://127.0.0.1:8062/errors`. The first panel is the grid: ten lectures down the side,
+   English, Sanskrit and Bengali across, each with its own scale at the top.
+4. Hover BG 3.37's Sanskrit cell. The bubble gives the strict count with its split, the figure's
+   count, and where a click goes.
+5. Click it. The Lecture page opens at 15:07 to 17:07, with the blue band over the cluster of
+   Sanskrit stops on the strip and the text on the verse. Press Back.
+6. Look at Arrival class in the Bengali column: "8 in 31 words, too few words for a rate", no
+   bar. The Lectures page says the same.
+7. Set the Language picker to Sanskrit. The tiles change and the grid does not.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

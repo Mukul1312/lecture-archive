@@ -153,9 +153,10 @@ def estimate_for(folder: Path) -> dict:
 
 
 def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
-                 packages: dict | None = None, schema: str = "eval-tables/0.3") -> None:
+                 packages: dict | None = None, schema: str = "eval-tables/0.3",
+                 minimum: int = 100) -> None:
     """`packages` is the manifest's record of the packages the tables were made from:
-    `<lecture>/v<version>.json` to its SHA-256."""
+    `<lecture>/v<version>.json` to its SHA-256. `minimum` is the words a rate needs."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "stops.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in stops), encoding="utf-8")
@@ -163,7 +164,7 @@ def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
         "".join(json.dumps(row) + "\n" for row in lectures), encoding="utf-8")
     manifest = {"schema": schema, "export": "2026-12-01T000000Z", "trial": True,
                 "rows": {"stops": len(stops), "lectures": len(lectures), "languages": 2},
-                "rules": {"minimum_words_for_a_rate": 100}, "counters_disagree": 0}
+                "rules": {"minimum_words_for_a_rate": minimum}, "counters_disagree": 0}
     if packages is not None:
         manifest["inputs"] = {"packages": packages}
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -1229,6 +1230,171 @@ class Address(Folder):
             self.assertIn(said, found["refusal"] or "", search)
             self.assertEqual((found["lecture"], found["marks"], found["start"], found["end"]),
                              (LECTURE, "published", 0, 120), search)
+
+
+# ---- the Errors page: every lecture, language by language (plan 2p) ----------------------------
+# A lecture of ten minutes whose English errors sit in three places: one at 0:10, two at 5:00 and
+# one at 6:40. No two-minute stretch with an erring stop a quarter of the way in holds the three
+# at 5:00 and 6:40 together (the first version tried only those, and on Evening darshan named a
+# stretch of 74 errors "the most" where one of 81 exists). Its Sanskrit stop has none.
+LONG = "long"
+LONG_STOPS = [
+    stop("0001", 10.0, lecture=LONG, settled="one", published="one", elevenlabs="won",
+         words_settled=1, el_errors=1, el_wrong=1, el_missing=0, el_extra=0, pub_errors=0),
+    stop("0002", 300.0, lecture=LONG, settled="the holy name", published="the holy name",
+         elevenlabs="the", words_settled=3, el_errors=2, el_wrong=0, el_missing=2, el_extra=0,
+         pub_errors=0),
+    stop("0003", 400.0, lecture=LONG, settled="name", published="name", elevenlabs="name is",
+         words_settled=1, el_errors=1, el_wrong=0, el_missing=0, el_extra=1, pub_errors=0),
+    stop("0004", 420.0, lecture=LONG, counted_as="sanskrit", language="sanskrit",
+         settled="kṛṣṇa", published="kṛṣṇa", elevenlabs="kṛṣṇa", words_settled=1, el_errors=0,
+         el_wrong=0, el_missing=0, el_extra=0, pub_errors=0),
+]
+LONG_LECTURES = [lecture_row(LONG, "english", title="A Long One", minutes=10.0),
+                 lecture_row(LONG, "sanskrit", title="A Long One", minutes=10.0)]
+
+
+class ErrorsByLecture(Folder):
+    """The Errors page's chart: each lecture's errors in each language, split into wrong, missing
+    and invented words, so the lectures can be compared language by language. No cell or total
+    combines languages; the bar is the strict alignment's count and says so, and the figure's
+    count rides beside it; under the Overview's minimum a lecture gets counts, not a rate; and a
+    click opens the lecture where that language's errors are thickest."""
+
+    def chart(self, **written):
+        write_tables(self.folder, **written)
+        found = views.lecture_errors(views.load(self.folder), clips=self.clips)
+        cells = {(row["lecture"], language): cell
+                 for row in found["rows"] for language, cell in row["cells"].items()}
+        return found, cells
+
+    def test_each_lecture_has_a_cell_per_language_and_nothing_combines_them(self):
+        found, cells = self.chart()
+        self.assertEqual([entry["language"] for entry in found["languages"]],
+                         list(views.FIGURE_LANGUAGES))
+        self.assertEqual([row["lecture"] for row in found["rows"]], [LECTURE, QUIET])
+        self.assertEqual(sorted(found), ["languages", "minimum", "rows", "says"])
+        self.assertEqual(sorted(found["rows"][0]), ["cells", "href", "lecture", "minutes", "short",
+                                                    "title"])
+        # Hand-counted: 0001 has 2 wrong, 0002 2 invented, 0003 2 missing; 0004 is not the
+        # lecturer's, 0005 and 0006 are unsettled. The figure forgives one of 0001's.
+        english = cells[(LECTURE, "english")]
+        self.assertEqual((english["words"], english["wrong"], english["missing"],
+                          english["invented"], english["strict"], english["figure"]),
+                         (11, 2, 2, 2, 6, 5))
+        self.assertEqual((english["stops"], english["owner_trial"]), (3, 0))
+        sanskrit = cells[(LECTURE, "sanskrit")]
+        self.assertEqual((sanskrit["words"], sanskrit["wrong"], sanskrit["strict"],
+                          sanskrit["figure"], sanskrit["owner_trial"]), (2, 2, 2, 0, 1))
+        # The quiet lecture has an English stop nobody settled; neither lecture has Bengali.
+        self.assertEqual(cells[(QUIET, "english")]["state"], "no-words")
+        self.assertEqual(cells[(QUIET, "sanskrit")]["state"], "no-stops")
+        self.assertEqual(cells[(LECTURE, "bengali")]["state"], "no-stops")
+        self.assertEqual(cells[(QUIET, "english")]["text"], "no words in the figure yet")
+        self.assertEqual(cells[(LECTURE, "bengali")]["text"], "no Bengali stops")
+
+    def test_each_languages_cells_add_up_to_the_errors_pages_own_counts(self):
+        _, cells = self.chart()
+        tables = views.load(self.folder)
+        for language in views.FIGURE_LANGUAGES:
+            pairs, made = (views.confused_pairs(tables, language), views.runs(tables, language))
+            mine = [cell for (_, lang), cell in cells.items() if lang == language]
+            # A language with no stops behind the figure has no totals there (Bengali here).
+            self.assertEqual(
+                [sum(cell[part] for cell in mine)
+                 for part in ("stops", "wrong", "missing", "invented", "figure")],
+                [pairs.get("stops", 0), pairs["pairs"], made["missing_words"],
+                 made["invented_words"], pairs.get("el_errors", 0)], language)
+
+    def test_a_lecture_with_too_few_words_gets_counts_and_no_rate_as_on_the_overview(self):
+        _, cells = self.chart()
+        english = cells[(LECTURE, "english")]
+        self.assertEqual(english["state"], "count")
+        self.assertIsNone(english["strict_rate"])
+        self.assertIsNone(english["figure_rate"])
+        self.assertEqual(english["segments"], [])
+        self.assertIsNone(english["tick"])
+        self.assertEqual(english["value"], "6 in 11 words")
+        self.assertEqual(english["figure_value"], "5")
+        self.assertEqual(english["split"], "2 wrong, 2 missing, 2 invented")
+        self.assertIn("too few words for a rate: 11 words, and a rate needs 100", english["help"])
+
+    def test_with_enough_words_the_bar_is_the_strict_rate_by_kind_and_the_figure_a_tick(self):
+        found, cells = self.chart(minimum=10)
+        english = cells[(LECTURE, "english")]
+        self.assertEqual(english["state"], "rate")
+        self.assertAlmostEqual(english["strict_rate"], 6 / 11)
+        self.assertAlmostEqual(english["figure_rate"], 5 / 11)
+        self.assertEqual((english["value"], english["figure_value"]), ("54.5%", "45.5%"))
+        # English's own scale runs to 60%, so 2 of 11 words is 30.3% of the bar's track each.
+        scale = {entry["language"]: entry for entry in found["languages"]}
+        self.assertAlmostEqual(scale["english"]["top"], 0.6)
+        self.assertEqual(scale["english"]["ticks"], ["0", "20%", "40%", "60%"])
+        self.assertEqual([(s["kind"], s["label"], s["count"]) for s in english["segments"]],
+                         [("wrong", "wrong", 2), ("missing", "missing", 2),
+                          ("extra", "invented", 2)])
+        for segment, left in zip(english["segments"], (0.0, 30.30, 60.61)):
+            self.assertAlmostEqual(segment["left"], left, places=1)
+            self.assertAlmostEqual(segment["width"], 30.30, places=1)
+        self.assertAlmostEqual(english["tick"], 75.76, places=1)
+        # Sanskrit's 2 words stay under even this minimum, so it has counts and no scale.
+        self.assertEqual(cells[(LECTURE, "sanskrit")]["state"], "count")
+        self.assertIsNone(scale["sanskrit"]["top"])
+        self.assertEqual(scale["sanskrit"]["ticks"], [])
+
+    def test_a_scale_is_round_and_holds_its_languages_highest_rate(self):
+        # Four steps at most: in Chrome five put "80%" and "100%" against each other.
+        for highest, top, ticks in ((0.126, 0.15, ["0", "5%", "10%", "15%"]),
+                                    (0.864, 1.0, ["0", "25%", "50%", "75%", "100%"]),
+                                    (0.369, 0.4, ["0", "10%", "20%", "30%", "40%"]),
+                                    (0.026, 0.03, ["0", "1%", "2%", "3%"]),
+                                    (0.0, 0.01, ["0", "1%"]),
+                                    (1.7, 2.0, ["0", "50%", "100%", "150%", "200%"])):
+            found = views.scale(highest)
+            self.assertAlmostEqual(found["top"], top, msg=highest)
+            self.assertEqual(found["ticks"], ticks, highest)
+
+    def test_the_chart_says_which_count_it_shows_and_every_cell_names_both(self):
+        found, cells = self.chart(minimum=10)
+        self.assertIn("strict alignment", found["says"])
+        self.assertIn("figure's count", found["says"])
+        self.assertIn("10 words", found["says"])
+        english = cells[(LECTURE, "english")]
+        self.assertIn("Lec, English.", english["help"])
+        self.assertIn("By the strict alignment, nothing forgiven: 6 errors in 11 words (54.5%): "
+                      "2 wrong, 2 missing, 2 invented.", english["help"])
+        self.assertIn("The figure's count, which forgives a romanisation a reader accepts: 5 "
+                      "(45.5%).", english["help"])
+        sanskrit = cells[(LECTURE, "sanskrit")]
+        self.assertIn("1 of 1 stop rests on the owner's trial.", sanskrit["help"])
+
+    def test_a_click_opens_the_lecture_where_that_languages_errors_are_thickest(self):
+        found, cells = self.chart(stops=[*STOPS, *LONG_STOPS], lectures=[*LECTURES,
+                                                                         *LONG_LECTURES])
+        self.assertEqual([row["lecture"] for row in found["rows"]], [LECTURE, LONG, QUIET])
+        # Two minutes from 5:00 hold 0002 and 0003, three errors, and no stretch holds more. They
+        # are then centred, 5:00 to 6:40 in 4:50 to 6:50, so the text shows what leads up to them.
+        english = cells[(LONG, "english")]
+        self.assertEqual(english["href"],
+                         f"/lecture?lecture={LONG}&marks=elevenlabs&from=4:50&to=6:50")
+        self.assertIn("Click to open it on the Lecture page at 4:50 to 6:50, the stretch with "
+                      "the most English errors (3).", english["help"])
+        # No errors: the lecture from its start. The lecture's name opens it there too.
+        sanskrit = cells[(LONG, "sanskrit")]
+        self.assertEqual(sanskrit["href"],
+                         f"/lecture?lecture={LONG}&marks=elevenlabs&from=0:00&to=2:00")
+        self.assertIn("Click to open it on the Lecture page at its start.", sanskrit["help"])
+        row = next(row for row in found["rows"] if row["lecture"] == LONG)
+        self.assertEqual(row["href"], f"/lecture?lecture={LONG}")
+        self.assertEqual((row["short"], row["title"], row["minutes"]), ("Long", "A Long One", 10.0))
+        # A cell with no stops opens nothing.
+        self.assertIsNone(cells[(LONG, "bengali")]["href"])
+
+    def test_no_reviewer_id_reaches_the_chart(self):
+        _, cells = self.chart()
+        shown = json.dumps(list(cells.values()), ensure_ascii=False)
+        self.assertNotIn("reviewer-04", shown)
+        self.assertNotIn("mukul", shown)
 
 
 class SaidMarked(unittest.TestCase):

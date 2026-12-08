@@ -1,6 +1,7 @@
 /* VOICE work: a monitoring console for one person checking a recogniser
    IDEA the review's own instrument panel: the figure, its interval, where the words went
-   PICTURE the interval chart on the Overview; the tape over the running text on Lecture
+   PICTURE the interval chart on the Overview; the tape over the running text on Lecture; every
+           lecture's errors, language by language, on Errors
    COLOUR page plane #f9f9f9, white panels, ink #191919, dark bar; languages blue, orange, aqua
    TYPE the system sans throughout, one family, four sizes
    LAYOUT bar and filters across the top, tiles in a row, two panels side by side, stop on the right
@@ -108,6 +109,44 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 .links a{display:inline-flex;align-items:center;padding:3px 10px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap}
 .links a:hover{background:#f3f7fd;border-color:var(--accent)}
 
+/* The Errors page's chart: one row per lecture, one column per language. A cell's bar is that
+   lecture's errors per word said by the strict alignment, split into wrong, missing and invented,
+   on its language's own scale (the scale sits under the language's name, on the same grid as the
+   bars); the ink tick is the figure's count. The kinds keep the hues their marks have in the
+   texts, amber, blue and red, checked as a set with the dataviz validator: every pair passes for
+   colour blindness, and the amber's low contrast is why each cell also prints its counts. */
+.kind-wrong{background:#f2a600}
+.kind-missing{background:#257de0}
+.kind-extra{background:#dc3c3d}
+.key.tick{width:2px;height:12px;border-radius:1px;background:var(--ink)}
+.errs td{vertical-align:middle}
+.errs th{vertical-align:bottom}
+.errs .errs-td{min-width:230px}
+.errs-lang{color:var(--ink);font-size:13px;margin-bottom:2px}
+.errs-bar{display:grid;grid-template-columns:minmax(0,1fr) 48px;align-items:center;gap:10px}
+.errs td:first-child{min-width:170px}
+.errs-scale{position:relative;height:16px;font-size:11.5px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;container-type:inline-size}
+.errs-scale span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.errs-scale span:first-child{transform:none}
+.errs-scale span:last-child{transform:translateX(-100%)}
+/* A narrow scale keeps its ends: at 720px "75%" ran into "100%". The track's lines keep the steps. */
+@container (max-width:180px){.errs-scale span:not(:first-child):not(:last-child){display:none}}
+.errs-scale-none{font-size:11.5px;font-weight:400;color:var(--muted);white-space:normal}
+.errs-track{position:relative;height:12px;border-radius:2px;background-color:#f4f4f4;background-image:linear-gradient(to right,#dedede 1px,transparent 1px)}
+.errs-seg{position:absolute;top:0;bottom:0;box-shadow:inset -2px 0 0 var(--surface)}
+.errs-seg.data-end{border-radius:0 3px 3px 0;box-shadow:none}
+.errs-tick{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);box-shadow:0 0 0 1px var(--surface)}
+.errs-value{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.errs-count{line-height:1.4}
+.errs-sub{margin-top:3px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.errs-figure{display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;white-space:nowrap}
+.errs-figure .key.tick{height:10px}
+.errs-link{display:block;margin:-4px -6px;padding:4px 6px;border-radius:6px;color:inherit;text-decoration:none}
+.errs-link:hover{background:#eef5fd}
+.errs-link:focus-visible{outline:2px solid #338ced;outline-offset:0}
+.errs-cell[data-tip]{cursor:pointer}
+.errs-empty[data-tip]{cursor:default}
+
 .shapes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:6px}
 .shape-row{display:grid;grid-template-columns:72px 1fr 44px;align-items:center;gap:8px;font-size:12.5px}
 
@@ -159,8 +198,8 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
    labels near the right edge. */
 .tip{text-decoration:underline dotted #9c9c9c;text-underline-offset:3px}
 [data-tip]{position:relative;cursor:help}
-[data-tip]:hover::after,[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:max-content;max-width:300px;padding:8px 10px;border-radius:6px;background:#191919;color:#f5f5f5;font-size:12.5px;font-weight:400;font-style:normal;line-height:1.45;letter-spacing:0;text-align:left;text-transform:none;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.18);pointer-events:none}
-[data-tip].end:hover::after,[data-tip].end:focus-visible::after{left:auto;right:0}
+[data-tip]:hover::after,[data-tip]:focus-visible::after,.errs-link:focus-visible>[data-tip]::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:max-content;max-width:300px;padding:8px 10px;border-radius:6px;background:#191919;color:#f5f5f5;font-size:12.5px;font-weight:400;font-style:normal;line-height:1.45;letter-spacing:0;text-align:left;text-transform:none;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.18);pointer-events:none}
+[data-tip].end:hover::after,[data-tip].end:focus-visible::after,.errs-link:focus-visible>[data-tip].end::after{left:auto;right:0}
 /* A fact's value: the bubble starts at the word and stays inside the value's column. */
 .facts dd[data-tip]:hover::after,.facts dd[data-tip]:focus-visible::after{left:0;right:auto;max-width:100%}
 [data-tip]:focus-visible{outline:2px solid #338ced;outline-offset:2px;border-radius:3px}
