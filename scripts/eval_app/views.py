@@ -1,0 +1,726 @@
+"""What the evaluation's pages show, as plain functions from the tables to page content.
+
+It reads one tables folder made by `scripts.eval_tables`, the `estimate.json` that
+`scripts.eval_estimate` wrote beside it, and each lecture's `clips.json`. It writes nothing. It
+imports only the standard library, numpy and two of the repository's text modules, so it runs in
+`.venv`, where its tests run, and in `.venv-eval`, where the app runs.
+
+What it holds to (plan, section 3):
+
+- **One figure per language.** The figure, its interval and what it leaves out are the
+  estimator's, shown as `estimate.json` says them. Nothing here adds languages together or makes
+  a rate of its own beyond a lecture's, which the tables already carry.
+- **Refuse, never fall back.** A missing table, an estimate made from other tables, or an estimate
+  whose lecture counts are not the tables' stops the load with the reason. No estimate at all is
+  not an error: the Overview then says there is no figure and why, with the counts that exist.
+- **One definition of an error.** A stop's error count is the import's (`el_errors`). The marks
+  on a stop's words, the confused pairs and the runs come from the cheapest alignment
+  (`scripts.word_errors`), which forgives nothing: that is the tables' strict split, `el_wrong`,
+  `el_missing` and `el_extra`. `check_strict` holds the two equal on every stop, and the pages
+  label the strict count as such.
+- **Trial is said on every page**, and every stop says whether its answer is the owner's trial.
+- **Reviewers by role.** The exported id is never shown.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from scripts.transcript_accuracy import folded_with_marks, normalise, recognisable
+from scripts.word_errors import align
+
+REPO = Path(__file__).resolve().parents[2]
+EVAL = REPO / "data/reference/review/eval"
+CLIPS = REPO / "data/reference/review/clips"
+TABLES_FORMAT = "eval-tables/0.1"
+ESTIMATE_FORMAT = "eval-estimate/0.1"
+TABLES = ("stops.jsonl", "lectures.jsonl", "manifest.json")
+ESTIMATE = "estimate.json"
+# A stop whose state is one of these has its counting answer. As scripts.eval_tables.DONE; a test
+# holds the two equal (that module needs packages .venv-eval does not have).
+DONE = ("answered", "checked", "settled")
+# Each always gets its own figure on the Overview, with its reason when it has no rate.
+FIGURE_LANGUAGES = ("english", "sanskrit", "bengali")
+NAMES = {"english": "English", "sanskrit": "Sanskrit", "bengali": "Bengali", "odia": "Odia",
+         "other": "Other", "mixed": "Mixed", "unknown": "Unknown"}
+COUNTS_IN = {"lecturer": "the lecturer", "not-lecturer": "not the lecturer",
+             "timing-in-doubt": "timing in doubt", None: "nothing settled"}
+# Stops heard as mixed hold several languages and unknown ones none; no rate is made of them.
+NO_RATE = {"mixed": "a stop heard as mixed holds more than one language",
+           "unknown": "no language was named for these stops"}
+# How far a stop may reach past the end of its audio before it is called a timing problem.
+TAPE_TOLERANCE = 0.05
+
+
+class Refused(Exception):
+    """The tables cannot be shown as they are; the message says why."""
+
+
+@dataclass
+class Tables:
+    folder: Path
+    stops: list[dict]
+    lectures: list[dict]
+    manifest: dict
+    estimate: dict | None
+    no_estimate: str | None
+    by_key: dict[str, dict] = field(default_factory=dict, repr=False)
+    titles: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        self.by_key = {key(row): row for row in self.stops}
+        self.titles = {row["lecture"]: row["title"] for row in self.lectures}
+
+
+def key(row: dict) -> str:
+    return f"{row['lecture']}/{row['stop']}"
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def newest(root: Path = EVAL) -> Path:
+    """The newest tables folder: export names are times, so the last by name."""
+    folders = sorted(path for path in root.glob("*") if (path / "manifest.json").is_file())
+    if not folders:
+        raise Refused(f"no tables under {root}: make them with "
+                      ".venv/Scripts/python.exe -m scripts.eval_tables")
+    return folders[-1]
+
+
+def load(folder: Path) -> Tables:
+    """The tables and their estimate, or Refused with the reason."""
+    folder = Path(folder)
+    missing = [name for name in TABLES if not (folder / name).is_file()]
+    if missing:
+        raise Refused(f"{folder} lacks {', '.join(missing)}: make the tables with "
+                      ".venv/Scripts/python.exe -m scripts.eval_tables")
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("schema") != TABLES_FORMAT:
+        raise Refused(f"{folder / 'manifest.json'} is {manifest.get('schema')!r}, and these pages "
+                      f"read {TABLES_FORMAT}")
+    stops = read_jsonl(folder / "stops.jsonl")
+    lectures = read_jsonl(folder / "lectures.jsonl")
+    rows = manifest["rows"]
+    if (len(stops), len(lectures)) != (rows["stops"], rows["lectures"]):
+        raise Refused(f"the manifest names {rows['stops']} stops and {rows['lectures']} lecture "
+                      f"rows; the files hold {len(stops)} and {len(lectures)}")
+
+    estimate, no_estimate = None, None
+    if (folder / ESTIMATE).is_file():
+        estimate = json.loads((folder / ESTIMATE).read_text(encoding="utf-8"))
+        check_estimate(folder, estimate, manifest, lectures)
+    else:
+        no_estimate = (f"the estimator has not been run on these tables: {ESTIMATE} is not in "
+                       f"{folder.name}. Make it with .venv/Scripts/python.exe -m "
+                       "scripts.eval_estimate; its --owner-trial and --claim are Mukul's to choose")
+    return Tables(folder, stops, lectures, manifest, estimate, no_estimate)
+
+
+def check_estimate(folder: Path, estimate: dict, manifest: dict, lectures: list[dict]) -> None:
+    """Refuse an estimate that was not made from these very tables."""
+    if estimate.get("schema") != ESTIMATE_FORMAT:
+        raise Refused(f"{ESTIMATE} is {estimate.get('schema')!r}, and these pages read "
+                      f"{ESTIMATE_FORMAT}")
+    if estimate["export"] != manifest["export"]:
+        raise Refused(f"{ESTIMATE} is for export {estimate['export']}, the tables for "
+                      f"{manifest['export']}")
+    if set(estimate["tables"]) != set(TABLES):
+        raise Refused(f"{ESTIMATE} names the tables {sorted(estimate['tables'])}, not {list(TABLES)}")
+    for name, digest in estimate["tables"].items():
+        if sha256(folder / name) != digest:
+            raise Refused(f"{ESTIMATE} was made from another {name}: the tables changed after it. "
+                          "Run scripts.eval_estimate again with --replace")
+    rows = {(row["lecture"], row["language"]): row for row in lectures}
+    for language in estimate["languages"]:
+        for entry in language["lectures"]:
+            row = rows.get((entry["lecture"], language["language"]))
+            counts = (row["lecturer_el_errors"], row["lecturer_el_words"]) if row else None
+            if counts != (entry["errors"], entry["words"]):
+                raise Refused(f"{ESTIMATE} gives {entry['lecture']} in {language['language']} "
+                              f"{entry['errors']} errors in {entry['words']} words; the lecture "
+                              f"table gives {counts}")
+
+
+# ---- words as they are counted -----------------------------------------------------------------
+
+def tokens(text: str) -> list[str]:
+    """The tokens a stop's text is counted in: `review_import.tokens` of its words, marks dropped.
+
+    The tables store each text as its words joined by spaces, so splitting it again gives back the
+    words the import counted. A test holds the two equal.
+    """
+    return folded_with_marks(normalise(text))[0]
+
+
+def marked_tokens(text: str) -> tuple[list[str], list[bool]]:
+    """Tokens and, for each, whether its written word carried diacritics (Sanskrit or a name)."""
+    return folded_with_marks(normalise(text))
+
+
+def written_words(text: str) -> list[tuple[str, list[str]]] | None:
+    """Each written word with the tokens it is counted as.
+
+    None when the written words do not map one to one onto the text's tokens: normalising works
+    on the whole text, and a few of its rules (a speaker's label, a contraction split over two
+    words) reach across words. The caller then shows the tokens, and says so.
+    """
+    pairs = [(word, tokens(word)) for word in text.split()]
+    if [token for _, listed in pairs for token in listed] != tokens(text):
+        return None
+    return pairs
+
+
+def strict_split(said: str, written: str) -> tuple[int, int, int]:
+    """Wrong, missing and extra tokens by the cheapest alignment: the tables' strict split."""
+    counts = Counter(kind for kind, _, _ in align(tokens(said), tokens(written)))
+    return counts["wrong"], counts["missing"], counts["extra"]
+
+
+def check_strict(tables: Tables) -> list[str]:
+    """The stops whose strict split, worked from their texts here, is not the tables'.
+
+    Every mark, pair and run on these pages comes from this alignment of these texts. If the texts
+    the tables store do not give back the tables' own counts, the marks cannot be trusted.
+    """
+    return [key(row) for row in tables.stops
+            if row["settled"] is not None and row["elevenlabs"] is not None
+            and strict_split(row["settled"], row["elevenlabs"])
+            != (row["el_wrong"], row["el_missing"], row["el_extra"])]
+
+
+def marked(said: str, version: str) -> dict:
+    """A version's written words, each marked against what was said, diacritics intact.
+
+    Marks: `correct`, `wrong`, `extra` (written where nothing was said), `uncounted` (a word the
+    text rules drop, such as a filler), and `missing` spans, inserted where said words were not
+    written, holding the said words. A written word counted as several tokens that do not all
+    agree is `wrong`, and its `detail` says how each token fared. `counted` is `written` when the
+    written words could be shown, `folded` when the tokens are shown instead. The counts are of
+    tokens and are the strict split.
+    """
+    reference, written = tokens(said), tokens(version)
+    steps = align(reference, written)
+    fate: list[str] = [""] * len(written)
+    missing_before: dict[int, list[int]] = defaultdict(list)
+    following = 0
+    for kind, i, j in steps:
+        if kind == "missing":
+            missing_before[following].append(i)
+        else:
+            fate[j] = kind
+            following = j + 1
+
+    said_words = written_words(said)
+    said_owner = ([word for word, listed in said_words for _ in listed] if said_words
+                  else reference)
+
+    def missing(indexes: list[int]) -> dict:
+        return {"text": " ".join(dict.fromkeys(said_owner[i] for i in indexes)), "mark": "missing",
+                "detail": "said, not written: " + " ".join(reference[i] for i in indexes)}
+
+    spans: list[dict] = []
+    words = written_words(version)
+    if words is None:
+        for j, token in enumerate(written):
+            if missing_before[j]:
+                spans.append(missing(missing_before[j]))
+            spans.append({"text": token, "mark": fate[j], "detail": token})
+    else:
+        j = 0
+        for word, listed in words:
+            if not listed:
+                spans.append({"text": word, "mark": "uncounted", "detail": "not counted"})
+                continue
+            if missing_before[j]:
+                spans.append(missing(missing_before[j]))
+            kinds = fate[j:j + len(listed)]
+            mark = (kinds[0] if len(set(kinds)) == 1 else "wrong")
+            spans.append({"text": word, "mark": mark,
+                          "detail": ", ".join(f"{t}: {k}" for t, k in zip(listed, kinds))})
+            inside = [i for p in range(j + 1, j + len(listed)) for i in missing_before[p]]
+            if inside:
+                spans.append(missing(inside))
+            j += len(listed)
+    if missing_before[len(written)]:
+        spans.append(missing(missing_before[len(written)]))
+    counts = Counter(kind for kind, _, _ in steps)
+    return {"spans": spans, "counted": "folded" if words is None else "written",
+            "wrong": counts["wrong"], "missing": counts["missing"], "extra": counts["extra"]}
+
+
+# ---- formatting ------------------------------------------------------------------------------
+
+def percent(value: float | None, places: int = 2) -> str | None:
+    return None if value is None else f"{100 * value:.{places}f}%"
+
+
+def clock(seconds: float | None) -> str:
+    if seconds is None:
+        return ""
+    whole = int(seconds)
+    hours, rest = divmod(whole, 3600)
+    return (f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours
+            else f"{rest // 60}:{rest % 60:02d}")
+
+
+def name(language: str) -> str:
+    return NAMES.get(language, language)
+
+
+def trial_note(tables: Tables) -> str | None:
+    """The line every page carries while the export is a trial."""
+    if not tables.manifest["trial"]:
+        return None
+    owner = sum(1 for row in tables.stops if row["trial_answer"])
+    return (f"TRIAL export {tables.manifest['export']}: answers from the review app's development "
+            "project. Nothing here is applied to any transcript. "
+            f"{owner:,} of the {sum(r['answer'] is not None for r in tables.stops):,} counting "
+            "answers are the owner's trial, and each stop says whether its answer is one.")
+
+
+# ---- Overview --------------------------------------------------------------------------------
+
+def _figure(figure: dict) -> dict:
+    interval = (f"{percent(figure['low'])} to {percent(figure['high'])}"
+                if figure["low"] is not None else None)
+    return {"rate": percent(figure["rate"]), "rate_reason": figure["rate_reason"],
+            "interval": interval, "interval_reason": figure["interval_reason"],
+            "level": f"{round(100 * figure['level'])}%", "errors": figure["errors"],
+            "words": figure["words"], "lectures": figure["lectures"]}
+
+
+def _outside(entry: dict) -> list[str]:
+    out = entry["outside_the_figure"]
+    lines = []
+    if out["not_the_lecturer"]["stops"]:
+        lines.append(f"{out['not_the_lecturer']['stops']:,} stops answered \"not the lecturer\" "
+                     f"({out['not_the_lecturer']['elevenlabs_words']:,} ElevenLabs words)")
+    if out["timing_in_doubt"]["stops"]:
+        doubt = out["timing_in_doubt"]
+        lines.append(f"{doubt['stops']:,} stops whose timing is in doubt ({doubt['answered']} "
+                     f"answered, {doubt['words']:,} words, {doubt['elevenlabs_errors']} errors)")
+    if out["nothing_settled"]["stops"]:
+        none = out["nothing_settled"]
+        lines.append(f"{none['stops']:,} stops where nothing is settled ({none['unanswered']} "
+                     f"unanswered, {none['answered_without_text']} answered without a text)")
+    return lines
+
+
+def overview(tables: Tables) -> dict:
+    """The Overview: each language's figure with its interval, and what is outside the claim."""
+    manifest = tables.manifest
+    page = {"export": manifest["export"], "trial": trial_note(tables),
+            "lectures": len(tables.titles), "figures": [], "others": [], "no_figure": None,
+            "counts": [], "reading": [], "rules": [], "interval_check": None,
+            "checks": [f"The scorer's alignment and the cheapest one disagree at "
+                       f"{manifest['counters_disagree']} stops (the tables' manifest)."]}
+    estimate = tables.estimate
+    if estimate is None:
+        page["no_figure"] = "No figure yet: " + tables.no_estimate
+        totals: dict[str, Counter] = defaultdict(Counter)
+        for row in tables.lectures:
+            totals[row["language"]].update(errors=row["lecturer_el_errors"],
+                                           words=row["lecturer_el_words"],
+                                           lectures=1 if row["lecturer_el_words"] else 0)
+        page["counts"] = [{"language": name(language), **counts}
+                          for language, counts in totals.items()]
+        return page
+
+    rules = estimate["rules"]
+    claim = rules["claim"]
+    page["claim"] = (f"The figure is about these {len(tables.titles)} lectures, not the archive: "
+                     "they were not drawn from it at random." if claim == "these-lectures"
+                     else f"Claim: {claim}.")
+    page["rules"] = [
+        f"An error: {rules['error']}.",
+        f"The rate: {rules['rate']}.",
+        f"The interval: {rules['interval']}; {round(100 * rules['level'])}% level.",
+        "The owner's trial answers are " + ("counted." if rules["owner_trial_answers"] == "count"
+                                            else "left out."),
+        ("A stop labelled unknown counts under the language its reviewer heard."
+         if rules["unknown_stops_counted_as_heard"]
+         else "A stop labelled unknown counts under unknown."),
+        "The list of trial accounts is " + ("confirmed in the tables." if rules["trial_ids_confirmed"]
+                                            else "not yet marked confirmed in the tables."),
+        f"No rate under {rules['minimum_words_for_a_rate']} words; no interval under "
+        f"{rules['minimum_lectures_for_an_interval']} lectures.",
+    ]
+    page["reading"] = list(estimate["reading"].values())
+    held = [row["held"] for row in estimate["interval_check"]]
+    if held:
+        page["interval_check"] = (
+            f"On made-up lectures whose true rate is set, the interval that claims "
+            f"{round(100 * rules['level'])}% held the true rate {percent(min(held), 1)} to "
+            f"{percent(max(held), 1)} of the time ({len(held)} settings, "
+            f"{estimate['interval_check'][0]['trials']:,} draws each).")
+
+    for entry in estimate["languages"]:
+        language = entry["language"]
+        figure = _figure(entry["figure"])
+        if language in FIGURE_LANGUAGES or entry["figure"]["rate"] is not None:
+            words = entry["words"]
+            both = entry["answered_both_are_right"]
+            page["figures"].append({
+                "language": name(language), **figure,
+                "share_in_figure": percent(words["share_in_the_figure"], 1),
+                "words_in_the_lectures": words["in_the_lectures"],
+                "owner_trial_words": words["in_the_figure_from_the_owners_trial"],
+                "whole_lectures_only": _figure(entry["whole_lectures_only"]),
+                # The figure's own `errors` are what is left; `taken_off` is what was removed.
+                "both_are_right": {**_figure(both["figure_if_not_errors"]),
+                                   "stops": both["stops"], "taken_off": both["errors"]},
+                "pass_mark": entry["pass_mark"], "pass_mark_reason": entry["pass_mark_reason"],
+                "outside": _outside(entry), "leaves_out": entry["leaves_out"],
+            })
+        else:
+            page["others"].append({"language": name(language), "errors": figure["errors"],
+                                   "words": figure["words"], "lectures": figure["lectures"],
+                                   "why_no_rate": figure["rate_reason"]})
+    return page
+
+
+# ---- Lectures --------------------------------------------------------------------------------
+
+def lecture_table(tables: Tables, language: str | None = None) -> list[dict]:
+    """One row per lecture and language: progress, words heard, and the lecture's own rate."""
+    pull = {}
+    if tables.estimate:
+        pull = {(entry["lecture"], language_entry["language"]): entry
+                for language_entry in tables.estimate["languages"]
+                for entry in language_entry["lectures"]}
+    minimum = tables.manifest["rules"]["minimum_words_for_a_rate"]
+    order = {language: k for k, language in enumerate(NAMES)}
+    rows = []
+    for row in sorted(tables.lectures, key=lambda r: (r["title"], order.get(r["language"], 99))):
+        if language and row["language"] != language:
+            continue
+        estimate = pull.get((row["lecture"], row["language"]))
+        if row["stops_done"] == 0:
+            rate = "No answers yet"
+        elif row["language"] in NO_RATE:
+            rate = "no rate: " + NO_RATE[row["language"]]
+        elif row["lecturer_el_error_rate"] is None:
+            rate = f"no rate: {row['lecturer_el_words']} words, a rate needs {minimum}"
+        else:
+            rate = percent(row["lecturer_el_error_rate"])
+        rows.append({
+            "lecture": row["title"], "language": name(row["language"]),
+            "minutes": row["minutes"],
+            "stops": f"{row['stops_done']} of {row['stops_total']}",
+            "complete": "yes" if row["complete"] else "no",
+            "answered": estimate["answered"] if estimate else "",
+            "words_heard": row["words_heard"], "words_total": row["words_total"],
+            "share_heard": percent(row["share_heard"], 1),
+            "lecturer_words": row["lecturer_el_words"], "errors": row["lecturer_el_errors"],
+            "rate": rate,
+            "rate_without_it": (percent(estimate["rate_without_it"])
+                                if estimate and estimate["rate_without_it"] is not None else ""),
+            "not_lecturer_stops": row["not_lecturer_stops"],
+            "timing_in_doubt_stops": row["timing_in_doubt_stops"],
+            "owner_trial_stops": row["stops_done_owner_trial"],
+            "trial": "TRIAL" if row["trial"] else "",
+        })
+    return rows
+
+
+# ---- Stops -----------------------------------------------------------------------------------
+
+def stop_rows(tables: Tables, language: str | None = None, lecture: str | None = None,
+              counts_in: str | None = None) -> list[dict]:
+    """The stop table as the Stops page lists it. `counts_in` "nothing" picks unsettled stops."""
+    rows = []
+    for row in tables.stops:
+        if language and row["counted_as"] != language:
+            continue
+        if lecture and row["lecture"] != lecture:
+            continue
+        if counts_in and (row["counts_in"] or "nothing") != counts_in:
+            continue
+        rows.append({
+            "id": key(row), "lecture": tables.titles.get(row["lecture"], row["lecture"]),
+            "stop": row["stop"], "tape": clock(row["start"]), "seconds": row["start"],
+            "language": row["counted_as"], "labelled": row["language"], "kind": row["kind"],
+            "state": row["state"], "answer": row["answer"] or "", "by_role": row["by_role"] or "",
+            "answer_from": ("owner's trial" if row["trial_answer"]
+                            else "team" if row["trial_answer"] is False else ""),
+            "counts_in": COUNTS_IN[row["counts_in"]],
+            "errors": row["el_errors"], "words": row["words_settled"],
+            "strict_wrong": row["el_wrong"], "strict_missing": row["el_missing"],
+            "strict_extra": row["el_extra"], "difference": row["difference"] or "",
+            "timing_in_doubt": "yes" if row["timing_in_doubt"] else "",
+            "confidence_min": row["confidence_min"],
+            "said": row["settled"] if row["settled"] is not None else "",
+            "elevenlabs": row["elevenlabs"] or "",
+        })
+    return rows
+
+
+def clip(tables: Tables, lecture: str, stop: str, clips: Path = CLIPS) -> Path:
+    """The stop's clip, once its window is checked against the stop's; Refused otherwise."""
+    row = tables.by_key.get(f"{lecture}/{stop}")
+    if row is None:
+        raise Refused(f"no stop {stop} in {lecture} in these tables")
+    listing = clips / lecture / "clips.json"
+    if not listing.is_file():
+        raise Refused(f"{lecture} has no clips.json: its clips are not cut, or not finished")
+    entries = {entry["stop"]: entry
+               for entry in json.loads(listing.read_text(encoding="utf-8"))["clips"]}
+    entry = entries.get(stop)
+    if entry is None:
+        raise Refused(f"clips.json for {lecture} has no clip for stop {stop}")
+    if abs(entry["start"] - row["clip_start"]) > 0.001 or abs(entry["end"] - row["clip_end"]) > 0.001:
+        raise Refused(f"the clip of {lecture} stop {stop} runs {entry['start']} to {entry['end']} s, "
+                      f"and the stop's window is {row['clip_start']} to {row['clip_end']} s")
+    path = clips / lecture / entry["file"]
+    if not path.is_file():
+        raise Refused(f"{path} is listed in clips.json and is not on disk")
+    return path
+
+
+def stop_detail(tables: Tables, stop_key: str) -> dict:
+    """One stop: what it asked, how it was answered, and the three texts with differences marked."""
+    row = tables.by_key.get(stop_key)
+    if row is None:
+        raise Refused(f"no stop {stop_key} in these tables")
+    said = row["settled"]
+    lines = []
+    if said is None:
+        note = (f"Nothing is settled at this stop (state: {row['state']}), so nothing is marked "
+                "and it counts toward no figure.")
+    elif row["counts_in"] == "not-lecturer":
+        note = ("Answered \"not the lecturer\": these are another person's words, noise or "
+                "singing. ElevenLabs is neither charged nor credited here.")
+    elif said == "":
+        note = ("The reviewer settled no words here: the lecturer said none of what is written, "
+                "so every ElevenLabs word is extra.")
+    else:
+        note = None
+    if said:
+        lines.append({"source": "What was said (settled)",
+                      "spans": [{"text": w, "mark": "said", "detail": ""} for w in said.split()],
+                      "counted": "written"})
+    for source, label in (("elevenlabs", "ElevenLabs"), ("published", "Published")):
+        text = row[source]
+        if text is None:
+            lines.append({"source": label, "spans": [], "counted": "absent",
+                          "empty": f"No {label} words at this stop."})
+        elif said is None or row["counts_in"] == "not-lecturer":
+            lines.append({"source": label, "counted": "written",
+                          "spans": [{"text": w, "mark": "plain", "detail": ""}
+                                    for w in text.split()]})
+        else:
+            lines.append({"source": label, **marked(said, text)})
+    facts = [
+        ("Lecture", tables.titles.get(row["lecture"], row["lecture"])),
+        ("Stop", f"{row['stop']} (package version {row['package_version']})"),
+        ("Words at", f"{clock(row['start'])} to {clock(row['end'])}"),
+        ("Clip plays", f"{clock(row['clip_start'])} to {clock(row['clip_end'])}"),
+        ("Kind", row["kind"]),
+        ("Language", f"counts as {row['counted_as']}; labelled {row['language']}"
+                     + (f"; heard as {row['heard_language']}" if row["heard_language"] else "")),
+        ("State", row["state"]),
+        ("Answer", row["answer"] or "none"),
+        ("Answered by", (row["by_role"] or "nobody")
+                        + (" (the owner's trial)" if row["trial_answer"] else "")),
+        ("Time on the stop", f"{row['active_seconds']} s" if row["active_seconds"] is not None
+                             else ""),
+        ("Counts in", COUNTS_IN[row["counts_in"]]),
+        ("ElevenLabs errors (the import's count)",
+         "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words"),
+        ("Strict, nothing forgiven", "" if row["el_wrong"] is None else
+         f"{row['el_wrong']} wrong, {row['el_missing']} missing, {row['el_extra']} extra"),
+        ("Published errors (the import's count)",
+         "" if row["pub_errors"] is None else str(row["pub_errors"])),
+        ("Timing in doubt", "yes: its answer stays out of the figure" if row["timing_in_doubt"]
+                            else "no"),
+    ]
+    if row["el_letter_errors"] is not None:
+        facts.append(("Folded letters wrong", f"{row['el_letter_errors']} of "
+                      f"{row['letters_settled']} (diacritics folded away, spaces removed)"))
+    return {"key": stop_key, "lecture": row["lecture"], "stop": row["stop"], "note": note,
+            "lines": lines, "facts": [(label, value) for label, value in facts if value != ""]}
+
+
+# ---- Errors ----------------------------------------------------------------------------------
+
+def figure_stops(tables: Tables, language: str):
+    """The stops behind a language's figure that have a text to align: the lecturer's, settled,
+    with an ElevenLabs version. Yields each with its alignment."""
+    for row in tables.stops:
+        if (row["counted_as"] == language and row["counts_in"] == "lecturer"
+                and row["settled"] is not None and row["elevenlabs"] is not None):
+            reference, marks = marked_tokens(row["settled"])
+            written = tokens(row["elevenlabs"])
+            yield row, reference, marks, written, align(reference, written)
+
+
+def confused_pairs(tables: Tables, language: str, limit: int = 50) -> dict:
+    """Said and written words ElevenLabs swapped most often, by the strict alignment."""
+    pairs: Counter = Counter()
+    stops: dict[tuple, set] = defaultdict(set)
+    accepted: dict[tuple, bool] = {}
+    example: dict[tuple, str] = {}
+    totals = Counter()
+    for row, reference, marks, written, steps in figure_stops(tables, language):
+        totals["stops"] += 1
+        totals["el_wrong"] += row["el_wrong"]
+        totals["el_errors"] += row["el_errors"]
+        totals["owner_trial"] += bool(row["trial_answer"])
+        for kind, i, j in steps:
+            if kind != "wrong":
+                continue
+            pair = (reference[i], written[j])
+            pairs[pair] += 1
+            stops[pair].add(key(row))
+            example.setdefault(pair, key(row))
+            accepted[pair] = accepted.get(pair, False) or (marks[i]
+                                                           and recognisable(*pair))
+    rows = [{"said": said, "written": written, "times": count, "stops": len(stops[(said, written)]),
+             "reader_accepts": "yes" if accepted[(said, written)] else "",
+             "example": example[(said, written)]}
+            for (said, written), count in pairs.most_common(limit)]
+    return {"rows": rows, "pairs": sum(pairs.values()), "distinct": len(pairs), **totals}
+
+
+def runs(tables: Tables, language: str, limit: int = 40) -> dict:
+    """Invented runs (written where nothing was said) and missing runs, by the strict alignment."""
+    found = {"extra": Counter(), "missing": Counter()}
+    example: dict[tuple, str] = {}
+    lengths = {"extra": Counter(), "missing": Counter()}
+    totals = Counter()
+
+    def close(kind: str | None, words: list[str], row: dict) -> None:
+        if kind and words:
+            text = " ".join(words)
+            found[kind][text] += 1
+            example.setdefault((kind, text), key(row))
+            lengths[kind][min(len(words), 4)] += 1
+
+    for row, reference, _, written, steps in figure_stops(tables, language):
+        totals["stops"] += 1
+        totals["el_extra"] += row["el_extra"]
+        totals["el_missing"] += row["el_missing"]
+        current, words = None, []
+        for kind, i, j in steps:
+            if kind in ("extra", "missing"):
+                if kind != current:
+                    close(current, words, row)
+                    current, words = kind, []
+                words.append(written[j] if kind == "extra" else reference[i])
+            else:
+                close(current, words, row)
+                current, words = None, []
+        close(current, words, row)
+
+    def listing(kind: str) -> list[dict]:
+        ordered = sorted(found[kind].items(), key=lambda item: (-len(item[0].split()), -item[1],
+                                                               item[0]))
+        return [{"words": text, "length": len(text.split()), "times": count,
+                 "example": example[(kind, text)]} for text, count in ordered[:limit]]
+
+    def shape(kind: str) -> list[dict]:
+        return [{"run_length": "4 or more" if n == 4 else str(n), "runs": lengths[kind][n],
+                 "words": sum(len(t.split()) * c for t, c in found[kind].items()
+                              if min(len(t.split()), 4) == n)}
+                for n in (1, 2, 3, 4)]
+
+    return {"invented": listing("extra"), "missing": listing("missing"),
+            "invented_shape": shape("extra"), "missing_shape": shape("missing"),
+            "invented_words": sum(len(t.split()) * c for t, c in found["extra"].items()),
+            "missing_words": sum(len(t.split()) * c for t, c in found["missing"].items()),
+            **totals}
+
+
+def tape_seconds(lecture: str, tables: Tables, clips: Path = CLIPS) -> tuple[float, str]:
+    """The lecture's length in seconds, and where that came from."""
+    listing = clips / lecture / "clips.json"
+    if listing.is_file():
+        return (json.loads(listing.read_text(encoding="utf-8"))["source"]["seconds"],
+                "the audio the reviewers heard (clips.json)")
+    minutes = next(row["minutes"] for row in tables.lectures if row["lecture"] == lecture)
+    return minutes * 60, "the tables' minutes, rounded to a tenth"
+
+
+def _union(spans: list[tuple[float, float]]) -> float:
+    total, reach = 0.0, None
+    for start, end in sorted(spans):
+        if reach is None or start > reach:
+            total += end - start
+            reach = end
+        elif end > reach:
+            total += end - reach
+            reach = end
+    return total
+
+
+def tape(tables: Tables, lecture: str, clips: Path = CLIPS) -> dict:
+    """One lecture's stops along the tape: errors where answered, gaps where not."""
+    rows = sorted((row for row in tables.stops if row["lecture"] == lecture),
+                  key=lambda row: (row["start"], row["stop"]))
+    if not rows:
+        raise Refused(f"no stops for {lecture} in these tables")
+    seconds, length_from = tape_seconds(lecture, tables, clips)
+    problems = [f"stop {row['stop']} runs {clock(row['start'])} to {clock(row['end'])}, "
+                f"past the end of the tape at {clock(seconds)}" if row["end"] > seconds + TAPE_TOLERANCE
+                else f"stop {row['stop']} ends before it starts"
+                for row in rows
+                if row["end"] > seconds + TAPE_TOLERANCE or row["end"] < row["start"]]
+    points = [{"key": key(row), "stop": row["stop"], "minute": row["start"] / 60,
+               "end_minute": row["end"] / 60, "errors": row["el_errors"],
+               "counts_in": row["counts_in"] or "nothing", "language": row["counted_as"],
+               "owner_trial": bool(row["trial_answer"]),
+               "hover": (f"{clock(row['start'])} stop {row['stop']} ({row['counted_as']}): "
+                         + (f"{row['el_errors']} errors in {row['words_settled']} words"
+                            if row["el_errors"] is not None else COUNTS_IN[row["counts_in"]]))}
+              for row in rows]
+    gaps, current = [], []
+    for row in rows + [None]:
+        if row is not None and row["settled"] is None:
+            current.append(row)
+            continue
+        if current:
+            gaps.append({"from_minute": current[0]["start"] / 60,
+                         "to_minute": current[-1]["end"] / 60, "stops": len(current),
+                         "text": f"{clock(current[0]['start'])} to {clock(current[-1]['end'])}: "
+                                 f"{len(current)} stops unanswered"})
+            current = []
+    asked = _union([(row["start"], row["end"]) for row in rows])
+    settled = _union([(row["start"], row["end"]) for row in rows if row["settled"] is not None])
+    return {"lecture": lecture, "title": tables.titles.get(lecture, lecture),
+            "minutes": seconds / 60, "length_from": length_from, "points": points, "gaps": gaps,
+            "asked_share": percent(asked / seconds, 1),
+            "settled_share": percent(settled / seconds, 1),
+            "stops": len(rows), "settled_stops": sum(row["settled"] is not None for row in rows),
+            "problems": problems}
+
+
+def tape_window(tables: Tables, stop_key: str, around: int = 3) -> list[dict]:
+    """The stops on either side of one, in tape order, each with ElevenLabs's words marked."""
+    row = tables.by_key.get(stop_key)
+    if row is None:
+        raise Refused(f"no stop {stop_key} in these tables")
+    rows = sorted((r for r in tables.stops if r["lecture"] == row["lecture"]),
+                  key=lambda r: (r["start"], r["stop"]))
+    at = rows.index(row)
+    window = []
+    for other in rows[max(0, at - around):at + around + 1]:
+        said = other["settled"]
+        if said is None or other["counts_in"] == "not-lecturer" or other["elevenlabs"] is None:
+            text = {"spans": [{"text": w, "mark": "plain", "detail": ""}
+                              for w in (other["elevenlabs"] or "").split()], "counted": "written"}
+        else:
+            text = marked(said, other["elevenlabs"])
+        window.append({"key": key(other), "tape": clock(other["start"]), "stop": other["stop"],
+                       "language": other["counted_as"], "counts_in": COUNTS_IN[other["counts_in"]],
+                       "said": said, "this": other is row, **text})
+    return window

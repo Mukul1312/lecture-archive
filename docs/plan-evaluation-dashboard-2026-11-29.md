@@ -590,6 +590,98 @@ stop nobody played (his "yes" came before 26 of the 57 were found inside a neigh
 reviewer did play), and whether a "not the lecturer" answer is exempt from the language rule (31
 of the 344). The "not sure of the language" value he asked for is part of the format change.
 
+## 2h. Update, 8 December 2026: steps 6 and 7, our app (Fresh 3, chat A)
+
+**Built, tests passing, committed on `eval-app`, not pushed:** `scripts/eval_app/` with the
+Overview, Lectures, Stops and Errors pages. `views.py` turns the tables into page content and has
+29 tests (`tests/eval_app/`, run in `.venv` with `-m unittest`, as there is no pytest there).
+`app.py` is the Dash layout and callbacks, checked by hand. Nothing is written to `data/reference`.
+
+```
+.venv-eval/Scripts/python.exe -m scripts.eval_app.app          # http://127.0.0.1:8060/
+.venv/Scripts/python.exe -m unittest tests.eval_app.test_views
+```
+
+**What each page shows:**
+
+- **Overview:** one card each for English, Sanskrit and Bengali. Each card gives the
+  estimator's rate and 95% interval, errors and words, lectures, the share of the lectures' words in
+  the figure, the words resting on the owner's trial answers, whole lectures only, and the "both
+  are right" second figure, labelled. Then what stays outside the figure and what the claim
+  leaves out, as `estimate.json` words them. Odia, `other`, `mixed` and `unknown` are listed with
+  counts and the reason they have no rate. The page also gives how to read the figure, the
+  interval check on made-up lectures, the rules the estimate was made under, and the checks. With
+  no `estimate.json` the page says "No figure yet" and why, with the counts that exist.
+- **Lectures:** each lecture and language: stops done, complete, whole or part, words heard and
+  their share, the lecturer's words and errors, the lecture's own rate (no rate under 100 words,
+  none for `mixed` and `unknown`, "No answers yet" with no answers), and the language's figure
+  with that lecture left out.
+- **Stops:** all 9,764 stops. Lists for language, lecture and where a stop counts; columns
+  filter and sort in the browser. A click opens the stop: what was said, ElevenLabs's words and
+  the published words, each written word marked against what was said with diacritics intact,
+  its clip, and its facts, the import's count beside the strict split.
+- **Errors**, per language, over the lecturer's stops behind the figure: most-confused word pairs
+  (with "reader accepts" where the scorer's romanisation rule would forgive), invented and
+  missing runs, each row opening its first stop. Then **errors along one lecture**, MeetEval's
+  fallback: every stop at its place on the tape, the lecturer's stops by error count and
+  coloured by language, and lanes below zero for "not the lecturer", "timing in doubt" and
+  "nothing settled". Unanswered stretches are shaded and listed as gaps, the share of the tape the
+  stops and the settled stops cover is given, and so is any stop past the end of the audio. A
+  click opens the stop with three neighbours either side, ElevenLabs's words marked. Key terms are
+  step 10 and are not here.
+
+**Where it differs from section 8 as written, and why:**
+
+- **Every mark, pair and run comes from the strict alignment** (`word_errors.align` over the
+  import's tokens), because the import's own count (`score`, `difflib`) gives a total, not a
+  word-by-word account. Pages say "strict" wherever this is shown. On start-up the app works out
+  every settled stop's strict split from the texts the tables store, and refuses to start if one
+  is not the tables' `el_wrong`, `el_missing`, `el_extra`.
+- **The app refuses an estimate not made from these tables:** the three tables' hashes, the
+  export's name, and every lecture's errors and words against `lecturer_el_errors` and
+  `lecturer_el_words`.
+- **A clip plays only if its window in `clips.json` is the stop's window** (within 1 ms).
+- **The exported reviewer id appears nowhere**, as rule 11 says: `mukul` is a name. Roles, and
+  "owner's trial" or "team" per stop, are shown.
+- `languages.json` is not read; its "estimator not built" is out of date, and the estimate is
+  the source.
+
+**Measured on export `2026-12-07T161906Z`:**
+
+- The strict split from the stored texts equals the tables' on all 9,103 settled stops that have
+  an ElevenLabs version. The check takes about 3 s.
+- The estimate's per-lecture errors and words equal the lecture table's in every language, and
+  all 9,764 clip windows equal their stops'.
+- 27 texts (20 settled, 4 ElevenLabs, 3 published) cannot be marked word by word, because the
+  text rules work across words there (a bracketed verse reference, `s-` read as `is`). Those
+  lines are shown as counted, folded, and say so.
+- English: 6,973 stops behind the figure; 581 wrong words in 475 different pairs, which is the
+  table's strict wrong count; the most frequent pair is `caitanya` written `chaitanya` (19 times).
+- Through the app's own callbacks on the real tables, every page and click answers. The full
+  stop list is 5.4 MB and comes back in 0.3 s. The English Errors page takes about 4 s the first
+  time and is then kept. A clip comes back as `audio/flac` with range requests. Every response
+  carries `no-store` and a policy allowing nothing from outside, and the page names no outside
+  address. plotly.js is served from this machine. The outside addresses inside it belong to map
+  and Chart Studio features these pages do not use, and the policy blocks them.
+- **Not seen in a browser.** The browser extension was not connected from this chat, so the
+  layout, the colours and clip playback are unchecked by eye.
+
+**Found and fixed before commit:** the "both are right" line gave the second figure's remaining
+errors as the errors taken off (English said 1,178; it is 162). A test now pins both numbers.
+
+**Manual check:**
+
+1. Run the first command above; it prints the agreement check, then the address.
+2. Overview: English 5.68%, interval 3.36% to 9.58%; Sanskrit 29.63%; Bengali 22.38%. The orange
+   TRIAL line is at the top of every page.
+3. Stops: pick Sanskrit, click a row; the three texts appear with marks, and the clip plays.
+4. Errors: pick a lecture under "Errors along one lecture", click a dot; the stop and its
+   neighbours open below.
+
+**Still open:** the same three decisions as in 2f (which "both are right" figure is the rate,
+which spellings count as equal, confirming `TRIAL_IDS_CONFIRMED`). Whether the stop list
+should be sent in pages from the server once later exports hold far more stops.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
