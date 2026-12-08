@@ -29,6 +29,7 @@ def stop(serial: str, start: float, **fields) -> dict:
         "state": "answered", "answer": "confirmed", "by_role": "reviewer",
         "by_id": "reviewer-04", "active_seconds": 6.0, "answered_at": "2026-12-01T10:00:00Z",
         "trial": True, "trial_answer": False, "timing_in_doubt": False, "counts_in": "lecturer",
+        "listening": "own-clip", "heard_in_clip_of": None,
         "published": None, "elevenlabs": None, "settled": None, "words_asked": 0,
         "words_settled": None, "el_errors": None, "el_errors_strict": None, "el_wrong": None,
         "el_missing": None, "el_extra": None, "letters_settled": None, "el_letter_errors": None,
@@ -157,7 +158,7 @@ def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True) ->
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in stops), encoding="utf-8")
     (folder / "lectures.jsonl").write_text(
         "".join(json.dumps(row) + "\n" for row in lectures), encoding="utf-8")
-    manifest = {"schema": "eval-tables/0.1", "export": "2026-12-01T000000Z", "trial": True,
+    manifest = {"schema": "eval-tables/0.2", "export": "2026-12-01T000000Z", "trial": True,
                 "rows": {"stops": len(stops), "lectures": len(lectures), "languages": 2},
                 "rules": {"minimum_words_for_a_rate": 100}, "counters_disagree": 0}
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -337,7 +338,7 @@ class AgreesWithTheTables(Folder):
 
     def test_done_states_are_the_tables(self):
         from scripts.eval_tables import DONE
-        self.assertEqual(views.DONE, DONE)
+        self.assertEqual(set(views.DONE), set(DONE))
 
     def test_pairs_add_up_to_the_wrong_column_of_the_lecturers_stops(self):
         found = views.confused_pairs(self.tables, "english")
@@ -403,6 +404,11 @@ class Pages(Folder):
                           ("in stops nobody has settled", 2)])
         self.assertAlmostEqual(sum(p["share"] for p in parts), 1.0)
 
+    def test_words_nobody_played_are_a_part_of_their_own(self):
+        parts = views.coverage({"in_the_lectures": 10, "in_the_figure": 6, "not_played": 4})
+        self.assertEqual([(p["label"], p["words"]) for p in parts],
+                         [("in the figure", 6), ("nobody played them", 4)])
+
     def test_lecture_matrix_sums_stops_over_languages(self):
         row = next(r for r in views.lecture_matrix(self.tables) if r["lecture"] == LECTURE)
         self.assertEqual((row["done"], row["total"], row["owner_share"]), (5, 7, 0.2))
@@ -450,6 +456,24 @@ class Explanations(Folder):
                  | {"reviewer", "supervisor", "owner"} | set(views.COUNTS_IN.values())
                  | {"unanswered", "nobody", "team", "owner's trial"})
         self.assertEqual(sorted(codes - set(views.CODE_HELP)), [])
+
+    def test_a_stop_nobody_played_or_heard_in_a_neighbours_clip_says_so(self):
+        write_tables(self.folder, stops=[
+            *STOPS, stop("0008", 40.0, counts_in="not-played", listening="not-played"),
+            stop("0009", 41.0, listening="neighbouring-clip", heard_in_clip_of="0008",
+                 heard_language="not-sure")])
+        tables = views.load(self.folder)
+
+        def facts(serial):
+            return {fact["label"]: fact
+                    for fact in views.stop_detail(tables, f"{LECTURE}/{serial}")["facts"]}
+
+        silent, near = facts("0008"), facts("0009")
+        self.assertEqual(silent["Counts in"]["value"], "nobody played it")
+        self.assertTrue(silent["Counts in"]["value_help"])
+        self.assertIn("no answer shows its audio was played", silent["Heard"]["value"])
+        self.assertIn("stop 0008's clip", near["Heard"]["value"])
+        self.assertIn("heard as not sure which", near["Language"]["value"])
 
     def test_tables_holding_a_code_nobody_explained_are_refused(self):
         write_tables(self.folder, stops=[*STOPS, stop("0008", 40.0, answer="shrugged")])

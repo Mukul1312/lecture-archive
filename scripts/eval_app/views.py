@@ -37,19 +37,27 @@ from scripts.word_errors import align
 REPO = Path(__file__).resolve().parents[2]
 EVAL = REPO / "data/reference/review/eval"
 CLIPS = REPO / "data/reference/review/clips"
-TABLES_FORMAT = "eval-tables/0.1"
+TABLES_FORMAT = "eval-tables/0.2"
 ESTIMATE_FORMAT = "eval-estimate/0.1"
 TABLES = ("stops.jsonl", "lectures.jsonl", "manifest.json")
 ESTIMATE = "estimate.json"
-# A stop whose state is one of these has its counting answer. As scripts.eval_tables.DONE; a test
-# holds the two equal (that module needs packages .venv-eval does not have).
+# A stop whose state is one of these has its counting answer. As scripts.review_contract.DONE; a
+# test holds the two equal (that module needs packages .venv-eval does not have).
 DONE = ("answered", "checked", "settled")
 # Each always gets its own figure on the Overview, with its reason when it has no rate.
 FIGURE_LANGUAGES = ("english", "sanskrit", "bengali")
 NAMES = {"english": "English", "sanskrit": "Sanskrit", "bengali": "Bengali", "odia": "Odia",
          "other": "Other", "mixed": "Mixed", "unknown": "Unknown"}
 COUNTS_IN = {"lecturer": "the lecturer", "not-lecturer": "not the lecturer",
-             "timing-in-doubt": "timing in doubt", None: "nothing settled"}
+             "timing-in-doubt": "timing in doubt", "not-played": "nobody played it",
+             None: "nothing settled"}
+# How a stop was heard, read across its reviewer's whole answer chain (tables 0.2).
+HEARD = {"own-clip": "its own clip was played",
+         "neighbouring-clip": "only inside stop {}'s clip, played past this stop's end by the "
+                              "same reviewer: counted, and marked so",
+         "not-played": "no answer shows its audio was played: kept out, and back to its "
+                       "reviewer to listen",
+         None: "no answer counts yet"}
 # Stops heard as mixed hold several languages and unknown ones none; no rate is made of them.
 NO_RATE = {"mixed": "a stop heard as mixed holds more than one language",
            "unknown": "no language was named for these stops"}
@@ -79,6 +87,9 @@ FIELD_HELP = {
     "Answered by": "The role of the person whose answer counts: reviewer, supervisor or owner. "
                    "Names and ids are never shown.",
     "Time on the stop": "How long that person actively spent on this stop in the review app.",
+    "Heard": "Whether anyone heard this stop, read from every answer its reviewer gave: its own "
+             "clip, or only a neighbouring stop's clip played past this stop's end. A stop nobody "
+             "played stays out of the figure.",
     "Counts in": "Where this stop's words go. Only \"the lecturer\" is in the figure.",
     "ElevenLabs errors (the import's count)": "ElevenLabs's errors at this stop as the figure "
         "counts them, out of the words that were said. A romanisation a reader accepts, such as "
@@ -182,6 +193,8 @@ CODE_HELP = {
     "not the lecturer": "Someone else's words, noise or singing: outside the figure.",
     "timing in doubt": "Its words may not sit where its clip says: outside the figure.",
     "nothing settled": "No answer has settled what was said: outside the figure.",
+    "nobody played it": "No answer shows its audio was played, on its own screen or inside a "
+                        "neighbouring stop's clip: outside the figure, and back to its reviewer.",
     # Who answered.
     "reviewer": "A reviewer on the team.",
     "supervisor": "The supervisor, who checks and settles reviewers' answers.",
@@ -452,6 +465,11 @@ def percent(value: float | None, places: int = 2) -> str | None:
     return None if value is None else f"{100 * value:.{places}f}%"
 
 
+def heard_as(language: str) -> str:
+    """A heard language as the stop panel says it: `not-sure` is the reviewer's own doubt."""
+    return "not sure which (the reviewer's answer)" if language == "not-sure" else language
+
+
 def clock(seconds: float | None, tenths: bool = False) -> str:
     """m:ss, or m:ss.t with `tenths`: a stop's words often last under a second."""
     if seconds is None:
@@ -586,6 +604,7 @@ COVERAGE = (("in_the_figure", "in the figure"),
             ("no_stop_asks_about", "no stop asks about them"),
             ("in_stops_with_nothing_settled", "in stops nobody has settled"),
             ("timing_in_doubt", "timing in doubt"),
+            ("not_played", "nobody played them"),
             ("no_elevenlabs_version", "no ElevenLabs version"),
             ("left_out_as_the_owners_trial", "left out as the owner's trial"))
 
@@ -816,7 +835,8 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
          None),
         ("Kind", row["kind"], CODE_HELP[row["kind"]]),
         ("Language", f"counts as {row['counted_as']}; labelled {row['language']}"
-                     + (f"; heard as {row['heard_language']}" if row["heard_language"] else ""),
+                     + (f"; heard as {heard_as(row['heard_language'])}"
+                        if row["heard_language"] else ""),
          None),
         ("State", row["state"], CODE_HELP[row["state"]]),
         ("Answer", answer, CODE_HELP[answer]),
@@ -824,6 +844,7 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
          CODE_HELP[role] + (" " + CODE_HELP["owner's trial"] if row["trial_answer"] else "")),
         ("Time on the stop", f"{row['active_seconds']} s" if row["active_seconds"] is not None
                              else "", None),
+        ("Heard", HEARD[row["listening"]].format(row["heard_in_clip_of"]), None),
         ("Counts in", counts, CODE_HELP[counts]),
         ("ElevenLabs errors (the import's count)",
          "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words",

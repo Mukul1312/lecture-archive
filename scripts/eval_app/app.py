@@ -666,9 +666,9 @@ def build(tables, checked: int):
                       html.Span(f"{row['runs']:,}", className="num")], className="shape-row")
             for row in shape], className="shape")
 
-    lanes = {"not-lecturer": -1, "timing-in-doubt": -2, "nothing": -3}
+    lanes = {"not-lecturer": -1, "timing-in-doubt": -2, "not-played": -3, "nothing": -4}
     lane_names = {"not-lecturer": "not the lecturer", "timing-in-doubt": "timing in doubt",
-                  "nothing": "nothing settled"}
+                  "not-played": "nobody played it", "nothing": "nothing settled"}
 
     @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
                   Output("tape-key", "children"), Input("tape-lecture", "value"),
@@ -703,7 +703,7 @@ def build(tables, checked: int):
             group = ("chosen" if where == "lecturer" and point["language"] == language
                      else "other" if where == "lecturer" else where)
             groups.setdefault(group, []).append(point)
-        for group in ("other", "not-lecturer", "timing-in-doubt", "nothing", "chosen"):
+        for group in ("other", "not-lecturer", "timing-in-doubt", "not-played", "nothing", "chosen"):
             points = groups.get(group, [])
             if not points:
                 continue
@@ -730,10 +730,11 @@ def build(tables, checked: int):
         figure.update_layout(graph_layout(
             360, margin={"l": 120, "r": 24, "t": 8, "b": 40},
             xaxis=axis(range=[0, found["minutes"]], title="minutes into the lecture"),
-            yaxis=axis(tickvals=[-3, -2, -1] + ticks,
-                       ticktext=[lane_names["nothing"], lane_names["timing-in-doubt"],
-                                 lane_names["not-lecturer"]] + [str(t) for t in ticks],
-                       range=[-3.6, top + 0.8], title="errors at the stop")))
+            yaxis=axis(tickvals=[-4, -3, -2, -1] + ticks,
+                       ticktext=[lane_names["nothing"], lane_names["not-played"],
+                                 lane_names["timing-in-doubt"], lane_names["not-lecturer"]]
+                       + [str(t) for t in ticks],
+                       range=[-4.6, top + 0.8], title="errors at the stop")))
         return figure
 
     def tape_window(stop_key):
