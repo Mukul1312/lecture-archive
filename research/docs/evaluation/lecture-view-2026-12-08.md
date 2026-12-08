@@ -251,6 +251,11 @@ each system agree with the stop table's counts.
 
 ## 7. Decisions that are Mukul's
 
+**Decided on 8 December 2026.** Mukul accepted every recommendation, made on the evidence in
+[the evidence page](lecture-view-evidence-2026-12-08.md). The decisions are recorded in section
+2j of `docs/plan-evaluation-dashboard-2026-11-29.md`, under "Step 3". The list below is the
+question as it stood before.
+
 1. **Our own Lecture page rather than MeetEval.** Agreed in reading on 8 December; to confirm
    before building.
 2. **The Tape page grows into the Lecture page**, or the Lecture page is a separate page with

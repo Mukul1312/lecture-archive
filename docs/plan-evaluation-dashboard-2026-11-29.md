@@ -1007,6 +1007,69 @@ export `2026-12-07T161906Z`:
   read no file, and its kernel's own traffic could not be watched.
 - **E6.** The listening copies are on disk for the five lectures on package version 2 only.
 
+**Step 3 done, 8 December 2026: Mukul's decisions.** A decision sheet put each decision with
+its evidence, its choices and a recommendation. He reviewed it in Plannotator, approved it
+with no changes, and confirmed in this chat that he accepts every recommendation. The decisions:
+
+1. **Our own Lecture page, not MeetEval.**
+2. **The Tape page grows into the Lecture page.**
+   - The tape becomes the strip at the top.
+   - The text below shows only the stretch selected on the strip, never the whole lecture at
+     once. Long text slowed the other tools down: the BBC editor slowed from about 25 minutes,
+     and seven of our ten lectures run 24 minutes or more.
+3. **The running text is what was said**, each word taken from the stop that settled it. The
+   page counts nothing itself: counting is decision 7. The rules, by the routes found in E1:
+   - A typed fix that reaches into a neighbouring stop: the word is shown once, in the stop
+     that owns it. This is mechanical.
+   - The same word at a span edge, in a stop just outside the span and a stop just inside it:
+     shown once, and the place marked as settled by two stops.
+   - Each text's copy of a word in a different stop, and a word-order difference split over two
+     stops: both readings shown, outlined in red, for a person to look at.
+   - The switch marks ElevenLabs's errors by default, and the published text's when turned.
+4. **Never-asked words are shown in grey**, with a hover that says "never asked" and shows
+   ElevenLabs's word. Whether they should have been asked is a later decision about how review
+   packages are built, not part of this work. That includes 45% of the Sanskrit text.
+5. **The stop panel takes its context from the package transcript**, not from the stop's own
+   context words, which are missing on at least one side in 2,912 of 5,110 English agreement
+   stops. It names the stops that settle the words around it. The neighbours list goes.
+6. **MeetEval is not tried with our data.** The Lecture page takes its three ideas: the
+   selection strip, the view held in the page address, and lines joining words where the
+   order differs.
+7. **The double count is fixed, the exact part first, in its own chat with tests first.**
+   - The exact part covers typed fixes that reach into a neighbour, and words written just
+     outside the stop. In English that is 37 + 22 errors for ElevenLabs and 33 + 13 for the
+     published text.
+   - The span-edge and copy routes come later. They need stops built differently, or
+     neighbouring stops scored together.
+   - By subtraction alone, ElevenLabs's English figure goes from 5.66% to about 5.42%. The real
+     figure is whatever the estimator gives when it is run again.
+   - Until the fix is in, the English figure is not quoted outside this project.
+
+**Two build notes. These are not new decisions.** They follow from decisions 3 and 4, and the
+build chat should check them with Mukul if the data disagrees:
+
+- A span-edge word whose two stops settled *different* text is not "the same word twice". It is
+  shown like the red cases.
+- The 128 never-asked words with no time have text, so they are placed in text order between
+  their neighbours. They cannot appear on the strip.
+
+**Next: two fresh chats, one at a time in the main folder, the build first.** Both commit to
+this branch, so running them one after the other keeps their commits apart.
+
+- **Step 4, the build.** Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j,
+  'Step 3' and 'Step 4', then `research/docs/evaluation/lecture-view-2026-12-08.md` and
+  `research/docs/evaluation/lecture-view-evidence-2026-12-08.md`. Then do Step 4, slice 1
+  first."
+- **The double count.** Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` sections 2h
+  and 2j ('Step 3', decision 7), and section 1 of
+  `research/docs/evaluation/lecture-view-evidence-2026-12-08.md`. Then fix the exact part of the
+  double count, tests first."
+  - This changes the counting, so the tests come first and must cover both known cases: the
+    Arrival address #0185 and #0221.
+  - Before writing anything under `data/reference`, that chat asks Mukul two things: how the
+    tables are rebuilt (a new version, not over 0.2), and whether the app moves to the new
+    tables.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
