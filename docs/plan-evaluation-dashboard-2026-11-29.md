@@ -1070,6 +1070,74 @@ this branch, so running them one after the other keeps their commits apart.
     tables are rebuilt (a new version, not over 0.2), and whether the app moves to the new
     tables.
 
+## 2k. Update, 8 December 2026: Step 4, slice 1, the stop panel's context (build chat)
+
+**Built, tests passing, seen in Chrome.** The stop panel now opens with a line "In the
+transcript": the stop among the package transcript's words around it, up to six a side, as many
+as a reviewer saw. Each run of words has the stop it belongs to written under it. The stop's own
+words are bold over "this stop", words no stop asks about are grey over "never asked", and
+ElevenLabs's words (outside the trustworthy spans) are italic. A sentence under the line says
+what the stop settles and names the stops around it. A neighbour's run is a button: hover says
+how it was answered and what was said there, and a click moves the panel to it. The neighbours
+list is gone, in the app and in `views` (`tape_window`).
+
+For #0083 of the Arrival address the line reads "it; therefore | you feel #0224 | + #0082 |
+disappointed and #0225 | **pessimistic.** this stop | But there is no question of #0226", and
+the sentence: "This stop settles the words in bold only. The words before them belong to
+#0224, #0082 and #0225, the words after them to #0226. 2 words here were never asked."
+
+**Where the context comes from (decision 5).** The package transcript, never the stop's own
+`before` and `after`. The transcript is the published text inside the trustworthy spans and
+ElevenLabs's words outside them, every word with its stop. `views.package` reads it only once
+its SHA-256 is the one the tables' manifest records, and the panel says why when it cannot.
+
+**A stop the transcript holds no word for.** 945 stops in the ten packages, all word
+disagreements where only ElevenLabs wrote words (published empty). Each is shown as a "+" where
+it falls. Its place is found from its published version's own neighbouring words, which are the
+published text's words either side of it. Measured on the ten packages before choosing:
+
+- 943 of the 945 line up 6 or more of their 12 neighbouring words, each at a single place; one
+  lines up 4.
+- One, Cc. Ādi 4.231-233 #0462, lines up 1: the published words after it are not where it is.
+  Its panel says its place is not known, and its neighbours' sentences name it ("#0462 lies near
+  here and could not be placed"). The rule needs 3 words lined up, at one place only.
+- Placing by time instead would have put 256 of the 945 somewhere else, mostly one word off,
+  because ElevenLabs's clock and the published one differ.
+
+**Also found:** nine stops' own words are split by a word of another stop at a span edge, where
+published and ElevenLabs words interleave (Cc. Ādi 4.231-233 #0463 is one). The line shows
+each of the stop's words in bold wherever it falls, with the other word between.
+
+**Tests:** 47 in `tests/eval_app`, the 40 before and 7 new, written first and seen failing. They
+cover the six-word window and the stop named under each run, the sentence, how each run says its
+stop was answered, a stop placed by its published neighbours, a stop that cannot be placed, and a
+package that is not the tables' (changed, unrecorded, missing).
+
+**Measured on the real tables (export `2026-12-07T161906Z`):** every one of the 9,764 stops gets
+its context except #0462, which says why. In the two longest lectures the first panel takes 0.2
+to 0.35 s (reading and checking the package), and later ones 3 ms.
+
+**Seen in Chrome, on port 8061:** #0083 and its neighbours; a run's bubble near the panel's right
+edge (it hangs under the whole line and is not cut off); a click on #0082 and #0224 moving the
+panel; the same list cell reopening its stop after that; Escape and reopening; a tape dot on
+Errors opening the panel with no neighbours list; #0462 and #0463; an ElevenLabs-only stretch
+(BG 3.37 #0002); a run opened with the keyboard (Tab, Enter). The panel never scrolls sideways,
+and the console showed no errors. One slip was caught there and fixed: the class `context`
+was already the top bar's, so the block is `stop-context`.
+
+**Manual check:**
+
+1. `.venv-eval/Scripts/python.exe -m scripts.eval_app.app`, then Stops, lecture "Arrival
+   address", type 0083 in the Stop column's filter and click the row 0083.
+2. The panel opens with "In the transcript" above "What was said". Hover "+" over #0082: it says
+   only ElevenLabs wrote "yourself" there. Click it: the panel moves to #0082.
+3. Click the row 0083 again: the panel comes back. Try 0221 for the 4:41 case.
+4. Errors, click a dot on the tape: the panel opens, with no neighbours list at its foot.
+
+**Not done:** slices 2 to 6. The 4:41 case now shows itself in the panel (#0221 asks about
+"just" and settled "you have just" over #0080's place), but the panel counts nothing: the double
+count stays the separate chat's.
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

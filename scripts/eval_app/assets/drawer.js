@@ -6,7 +6,9 @@
 
    Closing goes through Dash's own store (dash_clientside.set_props). Removing the "open" class
    by hand would leave the store saying "open", and the next stop would then not open. Closing
-   also clears the openers' selection, so the same row or dot opens its stop again.
+   also clears the openers' selection, so the same row or dot opens its stop again. So does a
+   click on a stop named in the panel's context, which moves the panel to that stop: the row the
+   panel came from then opens its stop again too.
 
    Served from this machine like the stylesheet; it fetches nothing. */
 (function () {
@@ -29,12 +31,7 @@
     return !inside(target, "drawer") && !OPENERS.some(function (id) { return inside(target, id); });
   }
 
-  function close() {
-    var set = window.dash_clientside && window.dash_clientside.set_props;
-    if (!set) {
-      return;
-    }
-    set("drawer", {className: "drawer"});
+  function clearOpeners(set) {
     OPENERS.forEach(function (id) {
       if (document.getElementById(id)) {
         set(id, id === "tape-graph" ? {clickData: null} : {active_cell: null, selected_cells: []});
@@ -42,13 +39,25 @@
     });
   }
 
+  function close() {
+    var set = window.dash_clientside && window.dash_clientside.set_props;
+    if (!set) {
+      return;
+    }
+    set("drawer", {className: "drawer"});
+    clearOpeners(set);
+  }
+
   document.addEventListener("mousedown", function (event) {
     pressedOutside = isOpen() && outside(event.target);
   }, true);
 
   document.addEventListener("click", function (event) {
+    var set = window.dash_clientside && window.dash_clientside.set_props;
     if (inside(event.target, "drawer-close")) {
       close();
+    } else if (set && event.target.closest && event.target.closest(".ctx-link")) {
+      clearOpeners(set);
     } else if (pressedOutside && isOpen() && outside(event.target)) {
       close();
     }

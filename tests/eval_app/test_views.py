@@ -152,7 +152,10 @@ def estimate_for(folder: Path) -> dict:
     }
 
 
-def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True) -> None:
+def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
+                 packages: dict | None = None) -> None:
+    """`packages` is the manifest's record of the packages the tables were made from:
+    `<lecture>/v<version>.json` to its SHA-256."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "stops.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in stops), encoding="utf-8")
@@ -161,6 +164,8 @@ def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True) ->
     manifest = {"schema": "eval-tables/0.2", "export": "2026-12-01T000000Z", "trial": True,
                 "rows": {"stops": len(stops), "lectures": len(lectures), "languages": 2},
                 "rules": {"minimum_words_for_a_rate": 100}, "counters_disagree": 0}
+    if packages is not None:
+        manifest["inputs"] = {"packages": packages}
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if estimate:
         (folder / "estimate.json").write_text(json.dumps(estimate_for(folder)), encoding="utf-8")
@@ -541,6 +546,163 @@ class Timing(Folder):
         found = views.tape(self.tables, LECTURE, clips=self.clips)
         self.assertEqual(found["problems"],
                          ["stop 0007 runs 0:30 to 0:32, past the end of the tape at 0:31"])
+
+
+# ---- the stop panel's context: the package transcript around a stop ----------------------------
+# Modelled on the Arrival address around #0083 (plan 2j): the stop judges one word of a sentence
+# whose other words belong to neighbouring stops, to no stop, or to a stop the transcript holds no
+# word for because only ElevenLabs wrote one there (#0082, "yourself").
+
+def transcript_word(text, start, serial=None, source="published"):
+    return {"text": text, "start": start, "end": None if start is None else start + 0.2,
+            "language": "english", "source": source,
+            "stop": f"{LECTURE}#{serial}" if serial else None}
+
+
+CONTEXT_TRANSCRIPT = [
+    transcript_word("Thank", 8.0),                    # seventh word before #0083: not shown
+    transcript_word("it;", 10.0),
+    transcript_word("therefore", 10.5),
+    transcript_word("you", 11.0, "0224"),
+    transcript_word("feel", 11.2, "0224"),
+    # #0082 sits here: the published text has no word for it.
+    transcript_word("disappointed", 12.0, "0225"),
+    transcript_word("and", 12.4, "0225"),
+    transcript_word("pessimistic.", 13.0, "0083"),
+    transcript_word("But", 14.0, "0226"),
+    transcript_word("there", 14.2, "0226"),
+    transcript_word("is", None),                      # no time, and in no stop
+    # Outside a trustworthy span the transcript holds ElevenLabs's words.
+    transcript_word("no", 14.6, "0227", source="elevenlabs"),
+    transcript_word("question", 14.9, "0227", source="elevenlabs"),
+    transcript_word("of", 15.2),
+    transcript_word("it.", 15.5),                     # seventh word after: not shown
+]
+
+
+def package_stop(serial, versions=()):
+    return {"id": f"{LECTURE}#{serial}", "versions": list(versions)}
+
+
+def version(source, words, before=(), after=()):
+    return {"source": source, "before": list(before), "words": list(words), "after": list(after),
+            "differs": []}
+
+
+CONTEXT_PACKAGE = {
+    "transcript": {"words": CONTEXT_TRANSCRIPT},
+    "stops": [
+        package_stop("0224"), package_stop("0225"), package_stop("0083"), package_stop("0226"),
+        package_stop("0227"),
+        # Placed by the published version's own neighbours: eight of them line up after "feel".
+        package_stop("0082", [
+            version("published", [], before=["it;", "therefore", "you", "feel"],
+                    after=["disappointed", "and", "pessimistic.", "But"]),
+            version("elevenlabs", [{"text": "yourself", "start": 11.5, "end": 11.8}])]),
+        # Its published neighbours are nowhere in the transcript: its place is not known.
+        package_stop("0090", [
+            version("published", [], before=["something", "else"],
+                    after=["entirely", "different"]),
+            version("elevenlabs", [{"text": "lost", "start": 12.2, "end": 12.4}])]),
+    ],
+}
+
+CONTEXT_STOPS = [
+    stop("0224", 11.0, settled="you feel", published="you feel", elevenlabs="you feel",
+         words_settled=2, el_errors=0),
+    stop("0082", 11.5, kind="word-disagreement", language="unknown", answer="chose-version",
+         settled="yourself", published="", elevenlabs="yourself", words_settled=1, el_errors=0),
+    stop("0225", 12.0, settled="disappointed and", published="disappointed and",
+         elevenlabs="disappointed and", words_settled=2, el_errors=0),
+    stop("0090", 12.2, kind="word-disagreement", language="unknown", answer="chose-version",
+         settled="lost", published="", elevenlabs="lost", words_settled=1, el_errors=0),
+    stop("0083", 13.0, kind="word-disagreement", answer="chose-version",
+         settled="disheartened.", published="pessimistic.", elevenlabs="disheartened.",
+         words_settled=1, el_errors=0, pub_errors=1),
+    stop("0226", 14.0, settled="But there", published="But there", elevenlabs="But there",
+         words_settled=2, el_errors=0),
+    unanswered("0227", 14.6),
+]
+
+
+class Context(Folder):
+    """The stop panel takes a stop's context from the package transcript, never from the stop's
+    own context words, and names the stop each word around it belongs to (plan 2j, decision 5)."""
+
+    def setUp(self):
+        super().setUp()
+        self.packages = self.root / "packages"
+        path = self.packages / LECTURE / "v2.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(CONTEXT_PACKAGE), encoding="utf-8")
+        self.digest = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def tables(self, digest=None, packages=True):
+        write_tables(self.folder, stops=CONTEXT_STOPS, estimate=False,
+                     packages={f"{LECTURE}/v2.json": digest or self.digest} if packages else None)
+        return views.load(self.folder)
+
+    def context(self, serial, **options):
+        return views.stop_context(self.tables(**options), f"{LECTURE}/{serial}",
+                                  packages=self.packages)
+
+    def test_six_words_either_side_each_run_named_by_the_stop_it_belongs_to(self):
+        found = self.context("0083")
+        self.assertIsNone(found["refusal"])
+        self.assertEqual([(run["text"], run["stop"], run["this"]) for run in found["runs"]], [
+            ("it; therefore", None, False), ("you feel", "0224", False),
+            ("", "0082", False), ("disappointed and", "0225", False),
+            ("pessimistic.", "0083", True),
+            ("But there", "0226", False), ("is", None, False), ("no question", "0227", False),
+            ("of", None, False)])
+        marker = found["runs"][2]
+        self.assertTrue(marker["marker"])
+        self.assertIn("yourself", marker["help"])
+
+    def test_the_sentence_says_the_stop_settles_only_its_own_words_and_names_the_others(self):
+        sentence = self.context("0083")["sentence"]
+        self.assertIn("This stop settles the words in bold only.", sentence)
+        self.assertIn("before them belong to #0224, #0082 and #0225", sentence)
+        self.assertIn("after them to #0226 and #0227", sentence)
+        self.assertIn("4 words here were never asked", sentence)
+        # A stop near here that could not be placed is named, not left out without a word.
+        self.assertIn("#0090", sentence)
+
+    def test_each_run_says_how_its_stop_was_answered(self):
+        runs = {run["stop"]: run for run in self.context("0083")["runs"]}
+        self.assertIn("confirmed", runs["0224"]["help"])
+        self.assertIn("you feel", runs["0224"]["help"])
+        self.assertIn("nothing is settled", runs["0227"]["help"])
+        self.assertIn("ElevenLabs's words", runs["0227"]["help"])
+        never = [run for run in self.context("0083")["runs"] if run["stop"] is None]
+        self.assertTrue(all("never asked" in run["help"].lower() for run in never))
+        self.assertIn("no time", never[1]["help"])
+
+    def test_a_stop_the_transcript_holds_no_word_for_is_placed_by_its_published_neighbours(self):
+        found = self.context("0082")
+        texts = [(run["text"], run["stop"], run["this"]) for run in found["runs"]]
+        at = texts.index(("", "0082", True))
+        self.assertEqual(texts[at - 1], ("you feel", "0224", False))
+        self.assertEqual(texts[at + 1], ("disappointed and", "0225", False))
+        self.assertIn("no words for it", found["sentence"])
+
+    def test_a_stop_whose_place_cannot_be_found_says_so_and_shows_no_context(self):
+        found = self.context("0090")
+        self.assertEqual(found["runs"], [])
+        self.assertRegex(found["refusal"], "place in the transcript is not known.*0 of its 4")
+
+    def test_a_package_that_is_not_the_one_the_tables_were_made_from_is_refused(self):
+        self.assertRegex(self.context("0083", digest="0" * 64)["refusal"],
+                         "not the package the tables were made from")
+        self.assertRegex(self.context("0083", packages=False)["refusal"],
+                         "do not record the package")
+        (self.packages / LECTURE / "v2.json").unlink()
+        self.assertRegex(self.context("0083")["refusal"], "not on disk")
+
+    def test_the_stop_panel_carries_its_context_and_no_neighbours_list(self):
+        detail = views.stop_detail(self.tables(), f"{LECTURE}/0083", packages=self.packages)
+        self.assertEqual(detail["context"]["runs"][4]["text"], "pessimistic.")
+        self.assertFalse(hasattr(views, "tape_window"))
 
 
 if __name__ == "__main__":

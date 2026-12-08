@@ -52,7 +52,7 @@ def colour(language: str) -> str:
 def build(tables, checked: int):
     """The Dash app for these tables. `checked` is how many stops the start-up check compared."""
     import plotly.graph_objects as go
-    from dash import Dash, Input, Output, State, ctx, dash_table, dcc, html, no_update
+    from dash import ALL, Dash, Input, Output, State, ctx, dash_table, dcc, html, no_update
     from flask import Response, send_file
 
     from scripts.eval_app import views
@@ -512,7 +512,35 @@ def build(tables, checked: int):
         return [html.Span(span["text"], className=f"w w-{span['mark']}", title=span["detail"])
                 for span in spans]
 
-    def stop_panel(stop_key, window=None):
+    def context_block(context):
+        """The stop among the transcript's words around it: each run of words over the stop it
+        belongs to. A neighbour's run opens that stop; the bubble sits under the whole line, so
+        it is never cut off at the panel's edge."""
+        head = html.Div(tip("In the transcript", context["help"]), className="line-label")
+        if context["refusal"]:
+            return html.Div([head, html.Div(context["refusal"], className="note boxed")],
+                            className="stop-context")
+        runs = []
+        for run in context["runs"]:
+            label = ("this stop" if run["this"] else f"#{run['stop']}" if run["stop"]
+                     else "never asked")
+            kind = ("this" if run["this"] else "never" if run["stop"] is None else "other")
+            classes = (f"ctx-run ctx-{kind}" + (" ctx-el" if run["elevenlabs"] else "")
+                       + (" ctx-marker" if run["marker"] else ""))
+            parts = [html.Span(run["text"] or "+", className="ctx-words"),
+                     html.Span(label, className="ctx-label")]
+            if run["key"]:
+                runs.append(html.Button(parts, id={"type": "context-stop", "key": run["key"]},
+                                        n_clicks=0, className=classes + " ctx-link",
+                                        **{"data-tip": run["help"]}))
+            else:
+                runs.append(html.Span(parts, className=classes, tabIndex=0,
+                                      **{"data-tip": run["help"]}))
+        return html.Div([head, html.Div(runs, className="ctx-line"),
+                         html.P(context["sentence"], className="ctx-sentence")],
+                        className="stop-context")
+
+    def stop_panel(stop_key):
         try:
             detail = views.stop_detail(tables, stop_key)
         except views.Refused as refusal:
@@ -537,6 +565,7 @@ def build(tables, checked: int):
             html.Audio(src=f"/clip/{detail['lecture']}/{detail['stop']}.flac", controls=True,
                        preload="none", className="player"),
             html.Div(detail["note"], className="note boxed") if detail["note"] else None,
+            context_block(detail["context"]),
             html.Div(lines, className="texts"),
             html.Div([html.Span(label, className=f"w w-{mark}" + (" end" if i >= 3 else ""),
                                 tabIndex=0, **{"data-tip": views.FIELD_HELP[label]})
@@ -550,13 +579,25 @@ def build(tables, checked: int):
                                           **{"data-tip": fact["value_help"]})
                                   if fact["value_help"] else html.Dd(fact["value"]))],
                     className="facts"),
-            window,
         ])
         return title, body
 
-    def open_drawer(stop_key, window=None):
-        title, body = stop_panel(stop_key, window)
+    def open_drawer(stop_key):
+        title, body = stop_panel(stop_key)
         return title, body, "drawer open"
+
+    # A run of the context opens its stop in the same panel. A new panel's runs start with no
+    # clicks, so only a real click (a count above zero) opens anything.
+    @app.callback(Output("drawer-title", "children", allow_duplicate=True),
+                  Output("drawer-body", "children", allow_duplicate=True),
+                  Output("drawer", "className", allow_duplicate=True),
+                  Input({"type": "context-stop", "key": ALL}, "n_clicks"),
+                  prevent_initial_call=True)
+    def context_opened(_clicks):
+        clicked = ctx.triggered_id
+        if not clicked or not ctx.triggered or not ctx.triggered[0]["value"]:
+            return no_update, no_update, no_update
+        return open_drawer(clicked["key"])
 
     @app.callback(Output("drawer-title", "children", allow_duplicate=True),
                   Output("drawer-body", "children", allow_duplicate=True),
@@ -737,24 +778,6 @@ def build(tables, checked: int):
                        range=[-4.6, top + 0.8], title="errors at the stop")))
         return figure
 
-    def tape_window(stop_key):
-        try:
-            window = views.tape_window(tables, stop_key)
-        except views.Refused as refusal:
-            return html.Div(str(refusal), className="refusal")
-        return html.Div([
-            html.H3("Its neighbours on the tape"),
-            html.P("ElevenLabs's words, marked against what was said.", className="muted"),
-            html.Div([html.Div([
-                html.Div(f"{item['tape']}  #{item['stop']}  {item['language']}, "
-                         f"{item['counts_in']}", className="line-label"),
-                html.Div(words(item["spans"]) or html.Span("no ElevenLabs words",
-                                                           className="muted"),
-                         className="words"),
-            ], className="line this" if item["this"] else "line") for item in window],
-                className="texts"),
-        ])
-
     @app.callback(Output("drawer-title", "children", allow_duplicate=True),
                   Output("drawer-body", "children", allow_duplicate=True),
                   Output("drawer", "className", allow_duplicate=True),
@@ -762,8 +785,7 @@ def build(tables, checked: int):
     def tape_opened(click):
         if not click or not click.get("points"):
             return no_update, no_update, no_update
-        stop_key = click["points"][0]["customdata"]
-        return open_drawer(stop_key, window=tape_window(stop_key))
+        return open_drawer(click["points"][0]["customdata"])
 
     # The three tables are made together, so one callback serves them.
     @app.callback(Output("drawer-title", "children", allow_duplicate=True),

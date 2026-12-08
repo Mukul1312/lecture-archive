@@ -125,7 +125,27 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 /* Some browsers let the player shrink to its ends; a block with a floor keeps it whole. */
 .player{display:block;width:100%;min-width:260px;height:40px;margin:4px 0 10px}
 .texts .line{padding:8px 0;border-bottom:1px solid var(--grid)}
-.texts .line.this{background:#f3f7fd;margin:0 -8px;padding:8px}
+/* A stop in its context: each run of transcript words over the stop it belongs to. The stop's
+   own words are bold over a dark rule; words nobody asked about are grey over a dotted one;
+   ElevenLabs's words, where the transcript holds them, are italic. A run's bubble hangs from the
+   whole line, not from the run, so it is never cut off at the panel's edge. */
+.stop-context{padding:4px 0 10px;border-bottom:1px solid var(--grid)}
+.ctx-line{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin:4px 0 6px}
+.ctx-run{display:inline-flex;flex-direction:column;align-items:flex-start;max-width:100%;padding:2px 4px 3px;border:0;border-bottom:2px solid var(--grid);border-radius:3px 3px 0 0;background:transparent;font:inherit;color:#4d4d4d;text-align:left}
+.ctx-line .ctx-run[data-tip]{position:static}
+.ctx-words{font-size:16px;line-height:1.5}
+.ctx-label{font-size:11px;line-height:1.3;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctx-this{color:var(--ink);border-bottom-color:var(--ink)}
+.ctx-this .ctx-words{font-weight:700}
+.ctx-this .ctx-label{color:var(--ink);font-weight:600}
+.ctx-never{color:#9c9c9c;border-bottom-style:dotted;border-bottom-color:#c2c2c2}
+.ctx-never .ctx-label{color:#9c9c9c}
+.ctx-el .ctx-words{font-style:italic}
+.ctx-marker .ctx-words{font-weight:600}
+.ctx-line .ctx-link{cursor:pointer}
+.ctx-link:hover{background:#f3f7fd;border-bottom-color:var(--accent)}
+.ctx-link:hover .ctx-label{color:var(--accent)}
+.ctx-sentence{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
 .line-label{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px}
 .words{font-size:16px;line-height:1.9}
 .marks-key{margin:10px 0 2px;font-size:12.5px}

@@ -1,9 +1,10 @@
 """What the evaluation's pages show, as plain functions from the tables to page content.
 
 It reads one tables folder made by `scripts.eval_tables`, the `estimate.json` that
-`scripts.eval_estimate` wrote beside it, and each lecture's `clips.json`. It writes nothing. It
-imports only the standard library, numpy and two of the repository's text modules, so it runs in
-`.venv`, where its tests run, and in `.venv-eval`, where the app runs.
+`scripts.eval_estimate` wrote beside it, each lecture's `clips.json`, and, for a stop's context,
+the review package the tables were made from, once its SHA-256 is the manifest's. It writes
+nothing. It imports only the standard library, numpy and two of the repository's text modules,
+so it runs in `.venv`, where its tests run, and in `.venv-eval`, where the app runs.
 
 What it holds to (plan, section 3):
 
@@ -37,6 +38,7 @@ from scripts.word_errors import align
 REPO = Path(__file__).resolve().parents[2]
 EVAL = REPO / "data/reference/review/eval"
 CLIPS = REPO / "data/reference/review/clips"
+PACKAGES = REPO / "data/reference/review/packages"
 TABLES_FORMAT = "eval-tables/0.2"
 ESTIMATE_FORMAT = "eval-estimate/0.1"
 TABLES = ("stops.jsonl", "lectures.jsonl", "manifest.json")
@@ -63,6 +65,17 @@ NO_RATE = {"mixed": "a stop heard as mixed holds more than one language",
            "unknown": "no language was named for these stops"}
 # How far a stop may reach past the end of its audio before it is called a timing problem.
 TAPE_TOLERANCE = 0.05
+# A stop's context in the panel: as many transcript words either side as a reviewer saw
+# (`review_package.make_version` takes six).
+CONTEXT_WORDS = 6
+# A stop the transcript holds no word for (only ElevenLabs wrote words there) is placed where its
+# published version's own neighbouring words line up, looked for within PLACE_WITHIN seconds; at
+# least PLACE_MIN of them must, at one place only. Measured on the ten packages in use on
+# 8 December 2026: 943 of 945 such stops line up 6 or more of their 12, each at one place; one
+# lines up 4 and one, Cc. Ādi 4.231-233 #0462, lines up 1, because the published words after it
+# are not where it is. Placing by time instead would have moved 256 of the 945.
+PLACE_MIN = 3
+PLACE_WITHIN = 30.0
 
 # ---- What each label and code means -------------------------------------------------------------
 # Shown when a label is hovered or reached with the keyboard. The codes follow
@@ -103,8 +116,15 @@ FIELD_HELP = {
                        "then stays out of the figure.",
     "Folded letters wrong": "The letters ElevenLabs got wrong, counted with diacritics folded "
                             "away and spaces removed, out of the letters said.",
-    # The stop panel's three texts.
-    "What was said (settled)": "The words the lecturer actually said here, as the answer that "
+    # The stop panel's context and its three texts.
+    "In the transcript": "The review package's transcript around this stop, up to six words "
+                         "either side, as many as a reviewer saw. It is the published transcript "
+                         "inside the stretches where that can be trusted, and ElevenLabs's words "
+                         "outside them, in italics. The stop's own words are in bold. Under each "
+                         "run of words is the stop that asks about it; click one to open it. A + "
+                         "marks a stop the transcript has no word for, because only ElevenLabs "
+                         "wrote words there.",
+    "What was said (settled)":"The words the lecturer actually said here, as the answer that "
                                "counts settled them. The two lines below are marked against it.",
     "ElevenLabs": "What ElevenLabs wrote for this stretch, marked against what was said.",
     "Published": "What the archive's published transcript has for this stretch, marked against "
@@ -240,6 +260,8 @@ class Tables:
     by_key: dict[str, dict] = field(default_factory=dict, repr=False)
     titles: dict[str, str] = field(default_factory=dict, repr=False)
     short: dict[str, str] = field(default_factory=dict, repr=False)
+    # Each lecture's transcript with its stops placed, worked out once (`transcript_items`).
+    transcripts: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         self.by_key = {key(row): row for row in self.stops}
@@ -789,8 +811,248 @@ def clip(tables: Tables, lecture: str, stop: str, clips: Path = CLIPS) -> Path:
     return path
 
 
-def stop_detail(tables: Tables, stop_key: str) -> dict:
-    """One stop: what it asked, how it was answered, and the three texts with differences marked."""
+# ---- a stop's context: the package transcript around it ----------------------------------------
+
+def package(tables: Tables, lecture: str, packages: Path = PACKAGES) -> dict:
+    """The review package these tables were made from for one lecture, or Refused.
+
+    The manifest records every package's SHA-256, so a package changed or replaced since is
+    refused rather than shown beside tables it did not make.
+    """
+    versions = {row["package_version"] for row in tables.stops if row["lecture"] == lecture}
+    if len(versions) != 1:
+        raise Refused(f"the tables give {lecture} the package versions {sorted(versions)}, "
+                      "not one")
+    name = f"{lecture}/v{versions.pop()}.json"
+    recorded = tables.manifest.get("inputs", {}).get("packages", {}).get(name)
+    if recorded is None:
+        raise Refused(f"the tables do not record the package {name} they were made from")
+    path = packages / name
+    if not path.is_file():
+        raise Refused(f"the package {path} is not on disk")
+    if sha256(path) != recorded:
+        raise Refused(f"{name} is not the package the tables were made from: its SHA-256 is "
+                      "not the one the manifest records")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _place(texts: list[str], gap_times: list[float | None], start: float,
+           before: list[str], after: list[str]) -> tuple[int | None, str]:
+    """Where a stop with no transcript word sits: the gap where most of its published version's
+    neighbouring words line up, read outward from the gap, within PLACE_WITHIN seconds of it.
+    Returns the gap (word i sits after it) or None, with the reason."""
+    def lined_up(gap: int) -> int:
+        back = 0
+        while (back < len(before) and gap - 1 - back >= 0
+               and texts[gap - 1 - back] == before[-1 - back]):
+            back += 1
+        ahead = 0
+        while (ahead < len(after) and gap + ahead < len(texts)
+               and texts[gap + ahead] == after[ahead]):
+            ahead += 1
+        return back + ahead
+
+    near = [gap for gap, at in enumerate(gap_times)
+            if at is not None and abs(at - start) <= PLACE_WITHIN]
+    scores = {gap: lined_up(gap) for gap in near}
+    best = max(scores.values(), default=0)
+    places = [gap for gap, score in scores.items() if score == best]
+    if best < PLACE_MIN:
+        return None, (f"only {best} of its {len(before) + len(after)} published neighbouring "
+                      f"words line{'s' if best == 1 else ''} up anywhere within "
+                      f"{PLACE_WITHIN:.0f} s of it")
+    if len(places) > 1:
+        return None, (f"its published neighbouring words line up equally well ({best} words) at "
+                      f"{len(places)} places")
+    return places[0], (f"{best} of its {len(before) + len(after)} published neighbouring words "
+                       "line up")
+
+
+def transcript_items(tables: Tables, lecture: str, packages: Path = PACKAGES) -> dict:
+    """One lecture's transcript in order, with a marker where each stop that holds no transcript
+    word sits, and the stops that could not be placed, each with the reason. Worked out once.
+
+    Every stop holds transcript words except a word disagreement whose published version is
+    empty: only ElevenLabs wrote words there. Its published version's own neighbouring words say
+    where in the published text it falls (`_place`).
+    """
+    cached = tables.transcripts.get((lecture, packages))
+    if cached is not None:
+        return cached
+    found = package(tables, lecture, packages)
+    words = found["transcript"]["words"]
+    texts = [word["text"] for word in words]
+    held = {word["stop"] for word in words if word["stop"]}
+    # A gap's time: the start of the next timed word, else the last one's.
+    gap_times: list[float | None] = []
+    following = None
+    for word in reversed(words):
+        gap_times.append(following)
+        following = word["start"] if word["start"] is not None else following
+    gap_times.append(following)
+    gap_times.reverse()
+    last = None
+    for gap, word in enumerate([None] + words):
+        if word is not None and word["start"] is not None:
+            last = word["start"]
+        if gap_times[gap] is None:
+            gap_times[gap] = last
+
+    markers: dict[int, list[dict]] = defaultdict(list)
+    unplaced: dict[str, dict] = {}
+    for stop in found["stops"]:
+        if stop["id"] in held:
+            continue
+        serial = stop["id"].rsplit("#", 1)[1]
+        row = tables.by_key.get(f"{lecture}/{serial}")
+        start = row["start"] if row else None
+        published = next((v for v in stop["versions"] if v["source"] == "published"), None)
+        if published is None or start is None:
+            reason = ("it has no published version to place it by" if published is None
+                      else "it is not in these tables")
+            unplaced[serial] = {"start": start, "reason": reason}
+            continue
+        gap, reason = _place(texts, gap_times, start, published["before"], published["after"])
+        if gap is None:
+            unplaced[serial] = {"start": start, "reason": reason}
+        else:
+            markers[gap].append({"stop": serial, "start": start})
+
+    items: list[dict] = []
+    for gap in range(len(words) + 1):
+        for marker in sorted(markers[gap], key=lambda m: (m["start"], m["stop"])):
+            items.append({"text": "", "stop": marker["stop"], "marker": True,
+                          "source": "elevenlabs", "start": marker["start"]})
+        if gap < len(words):
+            word = words[gap]
+            items.append({"text": word["text"],
+                          "stop": word["stop"].rsplit("#", 1)[1] if word["stop"] else None,
+                          "marker": False, "source": word["source"], "start": word["start"]})
+    result = {"items": items, "unplaced": unplaced}
+    tables.transcripts[(lecture, packages)] = result
+    return result
+
+
+def _settled_as(row: dict) -> str:
+    """How a neighbouring stop was answered, in words."""
+    if row["settled"] is None:
+        return f"nothing is settled yet ({row['state']})"
+    if row["counts_in"] == "not-lecturer":
+        return "answered not the lecturer"
+    if row["settled"] == "":
+        return f"{row['answer']}: no words were said"
+    return f"{row['answer']}: what was said is \"{row['settled']}\""
+
+
+def _named(serials: list[str]) -> str:
+    names = [f"#{serial}" for serial in serials]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def stop_context(tables: Tables, stop_key: str, packages: Path = PACKAGES) -> dict:
+    """A stop among the package transcript's words around it, each run of words named by the
+    stop it belongs to, and a sentence saying what this stop settles and what its neighbours do.
+
+    Never the stop's own `before` and `after`: in the packages in use, 2,912 of 5,110 English
+    agreement stops have none on at least one side (plan 2j, decision 5).
+    """
+    row = tables.by_key.get(stop_key)
+    if row is None:
+        raise Refused(f"no stop {stop_key} in these tables")
+    lecture, serial = row["lecture"], row["stop"]
+    try:
+        found = transcript_items(tables, lecture, packages)
+    except Refused as refusal:
+        return {"runs": [], "sentence": "", "refusal": f"No context: {refusal}."}
+    if serial in found["unplaced"]:
+        return {"runs": [], "sentence": "",
+                "refusal": "Its place in the transcript is not known: "
+                           f"{found['unplaced'][serial]['reason']}. Only ElevenLabs wrote words "
+                           "here, so the transcript holds none of them."}
+    items = found["items"]
+    mine = [i for i, item in enumerate(items) if item["stop"] == serial]
+    if not mine:
+        return {"runs": [], "sentence": "",
+                "refusal": f"No context: the package has no stop {serial}."}
+    low, taken = mine[0], 0
+    while low > 0 and taken < CONTEXT_WORDS:
+        low -= 1
+        taken += not items[low]["marker"]
+    high, taken = mine[-1], 0
+    while high < len(items) - 1 and taken < CONTEXT_WORDS:
+        high += 1
+        taken += not items[high]["marker"]
+
+    runs: list[dict] = []
+    for item in items[low:high + 1]:
+        owner = (item["stop"], item["marker"], item["source"])
+        if runs and runs[-1]["owner"] == owner and not item["marker"]:
+            runs[-1]["words"].append(item)
+            continue
+        runs.append({"owner": owner, "words": [item]})
+
+    shown = []
+    for run in runs:
+        stop, marker, source = run["owner"]
+        words = run["words"]
+        other = tables.by_key.get(f"{lecture}/{stop}") if stop else None
+        if stop == serial:
+            help = ("This stop. The transcript has no word for it: only ElevenLabs wrote words "
+                    f"here (\"{row['elevenlabs'] or ''}\"), so it is placed by the published "
+                    "text's own words either side." if marker else
+                    "This stop's own words, as the transcript has them. What was said here, as "
+                    "settled, is the first line below.")
+        elif stop is None:
+            help = "Never asked: no stop asks about these words, so nobody checked them."
+            if any(word["start"] is None for word in words):
+                help += " They have no time, so they are counted nowhere."
+        elif other is None:
+            help = f"#{stop}, which is not in these tables."
+        else:
+            help = (f"#{stop}, {other['kind']}: " + (
+                f"only ElevenLabs wrote words here (\"{other['elevenlabs'] or ''}\"), so the "
+                "transcript has none. " if marker else "") + f"{_settled_as(other)}. "
+                    "Click to open it.")
+        if source == "elevenlabs" and not marker:
+            help += (" These are ElevenLabs's words: the published transcript is not trusted "
+                     "here.")
+        shown.append({"text": " ".join(word["text"] for word in words), "stop": stop,
+                      "key": f"{lecture}/{stop}" if other is not None and stop != serial else None,
+                      "this": stop == serial, "marker": marker,
+                      "elevenlabs": source == "elevenlabs" and not marker, "help": help})
+
+    this_at = [i for i, run in enumerate(shown) if run["this"]]
+    before = list(dict.fromkeys(run["stop"] for run in shown[:this_at[0]] if run["stop"]))
+    after = list(dict.fromkeys(run["stop"] for run in shown[this_at[0] + 1:]
+                               if run["stop"] and not run["this"]))
+    sentence = [f"This stop {'settles' if row['settled'] is not None else 'asks about'} the "
+                "words in bold only."]
+    if any(run["marker"] for run in shown if run["this"]):
+        sentence.append("The published transcript has no words for it: only ElevenLabs wrote "
+                        "words here.")
+    if before and after:
+        sentence.append(f"The words before them belong to {_named(before)}, the words after "
+                        f"them to {_named(after)}.")
+    elif before or after:
+        sentence.append(f"The words {'before' if before else 'after'} them belong to "
+                        f"{_named(before or after)}.")
+    never = sum(len(run["text"].split()) for run in shown if run["stop"] is None)
+    if never:
+        sentence.append(f"{never} word{'s' if never != 1 else ''} here "
+                        f"{'were' if never != 1 else 'was'} never asked.")
+    times = [item["start"] for item in items[low:high + 1] if item["start"] is not None]
+    lost = sorted(stop for stop, entry in found["unplaced"].items()
+                  if times and entry["start"] is not None and min(times) <= entry["start"]
+                  <= max(times))
+    if lost:
+        sentence.append(f"{_named(lost)} lie{'s' if len(lost) == 1 else ''} near here and could "
+                        "not be placed in the transcript.")
+    return {"runs": shown, "sentence": " ".join(sentence), "refusal": None}
+
+
+def stop_detail(tables: Tables, stop_key: str, packages: Path = PACKAGES) -> dict:
+    """One stop: where it sits in the transcript, what it asked, how it was answered, and the
+    three texts with differences marked."""
     row = tables.by_key.get(stop_key)
     if row is None:
         raise Refused(f"no stop {stop_key} in these tables")
@@ -860,6 +1122,8 @@ def stop_detail(tables: Tables, stop_key: str) -> dict:
         facts.append(("Folded letters wrong", f"{row['el_letter_errors']} of "
                       f"{row['letters_settled']} (diacritics folded away, spaces removed)", None))
     return {"key": stop_key, "lecture": row["lecture"], "stop": row["stop"], "note": note,
+            "context": {**stop_context(tables, stop_key, packages),
+                        "help": FIELD_HELP["In the transcript"]},
             "where": where(tables, stop_key), "title": tables.titles.get(row["lecture"], ""),
             "tape": f"{clock(row['start'], True)} to {clock(row['end'], True)}",
             "chips": [{"text": text, "help": help}
@@ -1032,24 +1296,3 @@ def tape(tables: Tables, lecture: str, clips: Path = CLIPS) -> dict:
             "stops": len(rows), "settled_stops": sum(row["settled"] is not None for row in rows),
             "problems": problems}
 
-
-def tape_window(tables: Tables, stop_key: str, around: int = 3) -> list[dict]:
-    """The stops on either side of one, in tape order, each with ElevenLabs's words marked."""
-    row = tables.by_key.get(stop_key)
-    if row is None:
-        raise Refused(f"no stop {stop_key} in these tables")
-    rows = sorted((r for r in tables.stops if r["lecture"] == row["lecture"]),
-                  key=lambda r: (r["start"], r["stop"]))
-    at = rows.index(row)
-    window = []
-    for other in rows[max(0, at - around):at + around + 1]:
-        said = other["settled"]
-        if said is None or other["counts_in"] == "not-lecturer" or other["elevenlabs"] is None:
-            text = {"spans": [{"text": w, "mark": "plain", "detail": ""}
-                              for w in (other["elevenlabs"] or "").split()], "counted": "written"}
-        else:
-            text = marked(said, other["elevenlabs"])
-        window.append({"key": key(other), "tape": clock(other["start"]), "stop": other["stop"],
-                       "language": other["counted_as"], "counts_in": COUNTS_IN[other["counts_in"]],
-                       "said": said, "this": other is row, **text})
-    return window
