@@ -1192,6 +1192,33 @@ class LectureText(Folder):
         empty = next(run for run in runs if run["kind"] == "nothing-said")
         self.assertEqual((empty["start"], empty["end"]), (5.6, 5.8))
 
+    # ---- lines joining words where the order differs (plan 2j, Step 4, slice 6) -----------------
+
+    def joined(self, found):
+        """Each line the page draws, as the two words it joins: (their run's stops, the word)."""
+        lines = {}
+        for run in views.text_runs(found):
+            for word in run["words"]:
+                for line in word["joins"]:
+                    lines.setdefault(line, []).append((tuple(run["stops"]), word["text"]))
+        return sorted(lines.values())
+
+    def test_a_line_joins_the_two_copies_of_each_word_a_flagged_pair_shares(self):
+        found = self.text()
+        # The copy flag #0008/#0009 shares "darkness"; the word-order flag #0011/#0013 "only".
+        self.assertEqual(self.joined(found), [
+            [(("0008",), "darkness"), (("0009",), "darkness")],
+            [(("0011",), "only"), (("0013",), "only")]])
+        only = next(item for item in found["items"]
+                    if item["text"] == "only" and item["stops"] == ["0011"])
+        self.assertIn("A line joins it to its other copy, in #0013.", only["help"])
+
+    def test_a_line_whose_other_end_is_outside_the_stretch_is_not_drawn(self):
+        # #0011 ends at 10.2 s and #0013 starts at 10.3 s.
+        self.assertEqual(self.joined(self.text(start=10.25, end=11.0)), [])
+        self.assertEqual(self.joined(self.text(start=10.0, end=11.0)),
+                         [[(("0011",), "only"), (("0013",), "only")]])
+
 
 class Stretch(unittest.TestCase):
     """The stretch of the lecture the text shows: two minutes to begin with, or what is dragged

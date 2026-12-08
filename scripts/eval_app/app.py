@@ -909,7 +909,11 @@ def build(tables, checked: int):
                        "to open its stop and move the text to it.",
                   wide=True),
             panel("What was said", audio_bar(), html.Div(id="lecture-cut"),
-                  html.Div(id="lecture-text", className="lecture-text"),
+                  # The lines joining a word's two copies (assets/joins.js) are drawn over the
+                  # text, beside it rather than in it: Dash rebuilds the text's children.
+                  html.Div([html.Div(id="lecture-text", className="lecture-text"),
+                            html.Div(id="lecture-joins", className="joins-layer")],
+                           className="lecture-text-wrap"),
                   html.Div(id="lecture-notes"), text_key(), wide=True,
                   tools=[html.Button("‹ Earlier", id="lecture-earlier", n_clicks=0,
                                      className="step"),
@@ -957,6 +961,8 @@ def build(tables, checked: int):
                  "one word two stops settle, shown once"),
             item(html.Span("words", className="lt-run lt-stop lt-flag key-sample"),
                  "two readings of one moment, for a person to look at"),
+            item(html.Span(className="key-join"),
+                 "the same word in both readings, which they put in different places"),
             item(html.Span("words", className="lt-run lt-stop lt-outside key-sample"),
                  "not counted, named where it starts"),
             item(html.Span("words", className="lt-run lt-stop lt-unsettled key-sample"),
@@ -1222,8 +1228,9 @@ def build(tables, checked: int):
                 classes = " ".join(part for part in (f"w-{word['mark']}" if word["mark"] else "",
                                                      "lt-word" if own and word["start"] is not None
                                                      else "") if part)
+                joins = {"data-join": " ".join(word["joins"])} if word["joins"] else {}
                 words.append(html.Span(word["text"], title=word["title"],
-                                       className=classes or None,
+                                       className=classes or None, **joins,
                                        **(times(word["start"], word["end"]) if own else {})))
             if run["kind"] == "nothing-said":
                 words = [" "]

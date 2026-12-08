@@ -1445,6 +1445,28 @@ def _span_edge(outside: dict, inside: dict, stops: dict[str, dict]) -> list[tupl
     return found
 
 
+def _joins(flag: dict, blocks: dict[str, list[dict]]) -> list[dict]:
+    """The lines the page draws for a flag (slice 6, MeetEval's third idea): for each word both
+    answers keep, one line from its copy in one stop to its copy in the other, so the reader sees
+    where each reading put it. A copy is the first said word of its stop that holds the word as a
+    token and has no line of this flag yet, so a word kept twice gets two lines. Each line's id is
+    put on both words' `joins`; a word with no copy in one stop gets none."""
+    out = []
+    for n, word in enumerate(flag["words"]):
+        line = f"{flag['id']}.{n}"
+        ends = [next((item for item in blocks[serial] if item["state"] != "extra"
+                      and word in tokens(item["text"])
+                      and not any(other.split(".")[0] == str(flag["id"])
+                                  for other in item["joins"])), None)
+                for serial in flag["stops"]]
+        if None in ends:
+            continue
+        for item in ends:
+            item["joins"].append(line)
+        out.append({"line": line, "word": word, "stops": list(flag["stops"])})
+    return out
+
+
 def _elevenlabs_beside(found: dict, repo: Path) -> tuple[dict[int, str], dict[int, str], str | None]:
     """ElevenLabs's word for each published word no stop asks about, by transcript index, with
     the words ElevenLabs wrote between the stops either side of it; or the reason none is shown.
@@ -1568,7 +1590,8 @@ def _block(row: dict, system: str, words: list[dict]) -> list[dict]:
                    "errors": entry["errors"]}])
         return {"text": text, "state": state, "stops": [serial], "marks": marks,
                 "mark": None if entry is None else entry["mark"], "start": start, "end": end,
-                "flags": [], "said_index": None if entry is None else entry["said_index"],
+                "flags": [], "joins": [],
+                "said_index": None if entry is None else entry["said_index"],
                 "elevenlabs": None}
 
     if row["settled"] is None or row["counts_in"] == "not-lecturer":
@@ -1769,6 +1792,7 @@ def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo:
             info[serial]["flags"].append(flag["id"])
             for item in blocks[serial]:
                 item["flags"].append(flag["id"])
+        flag["joins"] = _joins(flag, blocks)
     for serial, at in places.items():
         if serial in info and at != list(range(at[0], at[0] + len(at))):
             notes[serial].append("Its words are split in the transcript by another stop's, at a "
@@ -1786,9 +1810,12 @@ def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo:
             placed.add(serial)
             items += blocks[serial]
     flag_help = {flag["id"]: flag["help"] for flag in flags}
+    line_ends = {line["line"]: line["stops"] for flag in flags for line in flag["joins"]}
     for item in items:
-        item["help"] = " ".join([_item_help(item, system)]
-                                + [flag_help[n] for n in item["flags"]])
+        item["help"] = " ".join(
+            [_item_help(item, system)] + [flag_help[n] for n in item["flags"]]
+            + [f"A line joins it to its other copy, in #{other}." for line in item.get("joins", [])
+               for other in line_ends[line] if other not in item["stops"]])
     for serial, listed in notes.items():
         if serial in info:
             info[serial]["notes"] = listed
@@ -1969,6 +1996,8 @@ def text_runs(found: dict) -> list[dict]:
     no time there has none. A run's `start` and `end` are its stops' (or its words'), so a stop
     where nothing was said still lights."""
     stops, flag_help = found["stops"], {flag["id"]: flag["help"] for flag in found["flags"]}
+    # A line is drawn only when both its words are in the stretch shown (slice 6).
+    ends = Counter(line for item in found["items"] for line in item.get("joins", []))
     runs: list[dict] = []
     stretch_name = COUNTS_IN["lecturer"]
     for item in found["items"]:
@@ -2017,6 +2046,7 @@ def text_runs(found: dict) -> list[dict]:
         else:
             mark = item["mark"]
         run["words"].append({"text": item["text"], "mark": mark, "start": start, "end": end,
+                             "joins": [line for line in item.get("joins", []) if ends[line] == 2],
                              "title": "\n\n".join([item["help"], *run["lines"]])})
     for run in runs:
         del run["lines"]
