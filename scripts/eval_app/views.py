@@ -1585,8 +1585,9 @@ def _stop_info(row: dict, lecture: str, system: str) -> dict:
                f"Not answered yet ({row['state']}). ")
             + f"Counts in: {COUNTS_IN[row['counts_in']]}.")
     if errors is not None and row["counts_in"] == "lecturer":
+        words = row["words_settled"]
         help += (f" {SYSTEMS[system]}'s errors here, the import's count: {errors} in "
-                 f"{row['words_settled']} words.")
+                 f"{words} word{'' if words == 1 else 's'}.")
     return {"stop": serial, "key": f"{lecture}/{serial}", "kind": row["kind"],
             "answer": row["answer"], "by": by, "start": row["start"], "end": row["end"],
             "counts_in": COUNTS_IN[row["counts_in"]], "errors": errors, "help": help,
@@ -1753,6 +1754,83 @@ def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo:
     return out
 
 
+# The page draws the running text as runs: one stop's words together in a light outline, which a
+# click opens, and the words between stops that no stop asks about together in grey.
+STRETCH = 120.0   # seconds of the lecture the text shows at once, until the strip's drag (slice 4)
+ERRORS = ("wrong", "missing", "extra")
+
+
+def stretch(start: float, seconds: float, length: float = STRETCH) -> tuple[float, float]:
+    """The stretch the text shows: `length` seconds from `start`, kept inside a tape of `seconds`."""
+    length = min(length, seconds)
+    start = max(0.0, min(start, seconds - length))
+    return start, start + length
+
+
+def stretch_at(at: float, seconds: float, length: float = STRETCH) -> tuple[float, float]:
+    """A stretch with the moment `at` a quarter of the way in, so what leads up to it shows too."""
+    return stretch(at - length / 4, seconds, length)
+
+
+def text_runs(found: dict) -> list[dict]:
+    """`lecture_text`'s items as the page draws them: consecutive words of the same stop or
+    stops, or of no stop, in one run.
+
+    Each run: `kind` (`stop`, `two-stops` for a span-edge word two stops settle, `nothing-said`,
+    `never-asked`); `stops`; `key`, the stop a click opens (None for never-asked words); `state`
+    of its stop (`said`, `outside` the figure, `unsettled`, or `never-asked`); `flagged` and the
+    `flags` it belongs to; `opens`, the name of a stretch outside the figure that starts at this
+    run (none while the stretch goes on, whatever never-asked words lie between); `title`, its
+    stop's hover and notes; `words`, each with `text`, `mark` (a word mark, `never`, or None) and
+    `title`, which says how the word fared and which stop settled it."""
+    stops, flag_help = found["stops"], {flag["id"]: flag["help"] for flag in found["flags"]}
+    runs: list[dict] = []
+    stretch_name = COUNTS_IN["lecturer"]
+    for item in found["items"]:
+        serials = item["stops"]
+        kind = ("never-asked" if item["state"] == "never-asked" else
+                "two-stops" if len(serials) > 1 else
+                "nothing-said" if item["state"] == "nothing-said" else "stop")
+        if not runs or runs[-1]["stops"] != serials or runs[-1]["kind"] != kind:
+            info = [stops[serial] for serial in serials]
+            counts_in = info[0]["counts_in"] if info else None
+            opens = None
+            if info:
+                if counts_in != stretch_name and counts_in != COUNTS_IN["lecturer"]:
+                    opens = counts_in
+                stretch_name = counts_in
+            runs.append({
+                "kind": kind, "stops": list(serials), "key": info[0]["key"] if info else None,
+                "state": ("never-asked" if not info else
+                          "said" if counts_in == COUNTS_IN["lecturer"] else
+                          "unsettled" if counts_in == COUNTS_IN[None] else "outside"),
+                "flagged": False, "flags": [], "opens": opens,
+                "title": "\n".join(part for one in info for part in [one["help"], *one["notes"]])
+                         or None,
+                "words": [], "lines": [one["help"] for one in info]})
+        run = runs[-1]
+        for flag in item["flags"]:
+            if flag not in run["flags"]:
+                run["flags"].append(flag)
+                run["title"] = f"{run['title']}\n{flag_help[flag]}"
+        run["flagged"] = bool(run["flags"])
+        if kind == "nothing-said":
+            run["title"] = f"{run['title']}\n{item['help']}"
+            continue
+        if kind == "never-asked":
+            mark = "never"
+        elif kind == "two-stops":
+            fared = [entry["mark"] for entry in item["marks"]]
+            mark = next((m for m in fared if m in ERRORS), fared[0] if fared else None)
+        else:
+            mark = item["mark"]
+        run["words"].append({"text": item["text"], "mark": mark,
+                             "title": "\n\n".join([item["help"], *run["lines"]])})
+    for run in runs:
+        del run["lines"]
+    return runs
+
+
 # ---- Errors ----------------------------------------------------------------------------------
 
 def where(tables: Tables, stop_key: str) -> str:
@@ -1873,8 +1951,14 @@ def _union(spans: list[tuple[float, float]]) -> float:
     return total
 
 
-def tape(tables: Tables, lecture: str, clips: Path = CLIPS) -> dict:
-    """One lecture's stops along the tape: errors where answered, gaps where not."""
+def tape(tables: Tables, lecture: str, clips: Path = CLIPS, marks: str = "elevenlabs") -> dict:
+    """One lecture's stops along the tape: `marks`'s errors where answered, gaps where not.
+
+    Each point's `lane` is None for a stop counted in the figure, else where it goes below zero:
+    the stop's `counts_in` (`nothing` when nothing is settled), or `no-version` for a stop of the
+    lecturer's that `marks`'s text has no version of (the published text outside its spans)."""
+    if marks not in SYSTEMS:
+        raise ValueError(f"marks are elevenlabs or published, not {marks!r}")
     rows = sorted((row for row in tables.stops if row["lecture"] == lecture),
                   key=lambda row: (row["start"], row["stop"]))
     if not rows:
@@ -1885,13 +1969,28 @@ def tape(tables: Tables, lecture: str, clips: Path = CLIPS) -> dict:
                 else f"stop {row['stop']} ends before it starts"
                 for row in rows
                 if row["end"] > seconds + TAPE_TOLERANCE or row["end"] < row["start"]]
+    field = "el_errors" if marks == "elevenlabs" else "pub_errors"
+
+    def lane(row: dict) -> str | None:
+        if row["counts_in"] != "lecturer":
+            return row["counts_in"] or "nothing"
+        return "no-version" if row[field] is None else None
+
+    def hover(row: dict) -> str:
+        where = f"{clock(row['start'])} stop {row['stop']} ({row['counted_as']}). "
+        if row["counts_in"] != "lecturer":
+            return where + COUNTS_IN[row["counts_in"]].capitalize() + "."
+        if row[field] is None:
+            return where + f"{SYSTEMS[marks]} has no version of this stop."
+        errors, words = row[field], row["words_settled"]
+        return where + (f"{SYSTEMS[marks]}: {errors} error{'' if errors == 1 else 's'} in "
+                        f"{words} word{'' if words == 1 else 's'}.")
+
     points = [{"key": key(row), "stop": row["stop"], "minute": row["start"] / 60,
-               "end_minute": row["end"] / 60, "errors": row["el_errors"],
-               "counts_in": row["counts_in"] or "nothing", "language": row["counted_as"],
-               "owner_trial": bool(row["trial_answer"]),
-               "hover": (f"{clock(row['start'])} stop {row['stop']} ({row['counted_as']}): "
-                         + (f"{row['el_errors']} errors in {row['words_settled']} words"
-                            if row["el_errors"] is not None else COUNTS_IN[row["counts_in"]]))}
+               "end_minute": row["end"] / 60, "errors": row[field],
+               "counts_in": row["counts_in"] or "nothing", "lane": lane(row),
+               "language": row["counted_as"], "owner_trial": bool(row["trial_answer"]),
+               "hover": hover(row)}
               for row in rows]
     gaps, current = [], []
     for row in rows + [None]:

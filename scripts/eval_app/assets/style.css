@@ -1,6 +1,6 @@
 /* VOICE work: a monitoring console for one person checking a recogniser
    IDEA the review's own instrument panel: the figure, its interval, where the words went
-   PICTURE the interval chart on the Overview; the tape on Errors
+   PICTURE the interval chart on the Overview; the tape over the running text on Lecture
    COLOUR page plane #f9f9f9, white panels, ink #191919, dark bar; languages blue, orange, aqua
    TYPE the system sans throughout, one family, four sizes
    LAYOUT bar and filters across the top, tiles in a row, two panels side by side, stop on the right
@@ -79,6 +79,7 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 .key.bar{width:18px;height:6px;border-radius:3px;background:rgba(37,125,224,.35)}
 .key.block{width:12px;height:12px;border-radius:3px}
 .key.band{width:14px;height:12px;background:#eeeeee;border:1px solid #dddddd}
+.key.band.stretch{background:rgba(37,125,224,.12);border-color:rgba(37,125,224,.35)}
 
 .coverage{margin:10px 0 14px}
 .coverage-label{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px}
@@ -170,8 +171,47 @@ h3{font-size:13px;margin:14px 0 6px;font-weight:600;display:flex;align-items:cen
 .w-wrong{background:#fde9b3;text-decoration:underline wavy #b45309}
 .w-extra{background:#fbd5d5;text-decoration:line-through}
 .w-missing{background:#dcebfb;font-style:italic;outline:1px dashed #257de0}
-.w-missing::before{content:"+ "}
+/* A no-break space: the "+" never ends a line apart from its word. */
+.w-missing::before{content:"+\00a0"}
 .w-uncounted{color:#9c9c9c}
+
+/* The Lecture page's running text. Each stop's words sit in a light outline that wraps with the
+   sentence (box-decoration-break), so where a stop starts and ends shows without breaking the
+   reading; a click or Enter opens the stop. Words no stop asks about are grey with no outline.
+   A word two stops settle has a double outline; two readings of one moment a red one (the
+   palette's "critical", always with its "two readings" label). Stops not counted are shaded and
+   named where their stretch starts; unsettled stops have a dashed outline. */
+.lecture-text{max-width:86ch;font-size:16px;line-height:2.05;margin:2px 0 10px;overflow-wrap:anywhere}
+.lt-run{padding:1px 2px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.lt-stop{border:1px solid #e4e4e4;cursor:pointer}
+.lt-stop:hover,.lt-stop:focus{border-color:var(--accent);background:#eef5fd;outline:none}
+.lt-stop:focus-visible{outline:2px solid #338ced;outline-offset:1px}
+.lt-two-stops{border:3px double #9c9c9c}
+.lt-flag{border:1.5px solid #dc3c3d}
+.lt-outside,.lt-unsettled{background:#efefef}
+.lt-unsettled{border-style:dashed;color:#4d4d4d}
+.lt-nothing-said{display:inline-block;min-width:1.6em;line-height:1.3;vertical-align:middle}
+.w-never{color:#767676}
+.lt-opens,.lt-flag-chip{display:inline-block;margin-right:4px;padding:0 7px;border-radius:999px;font-size:12px;line-height:1.6;white-space:nowrap;vertical-align:1px}
+.lt-opens{background:#e1e1e1;color:var(--ink)}
+.lt-flag-chip{border:1px solid #dc3c3d;color:var(--ink);background:var(--surface)}
+.text-key{padding-top:8px;border-top:1px solid var(--grid)}
+.text-key>span{display:inline-flex;align-items:center;gap:6px}
+.key-sample{font-size:13px;line-height:1.5}
+.where{min-width:150px;text-align:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.step{padding:3px 10px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink);font:600 12.5px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}
+.step:hover:not(:disabled){background:#f3f7fd;border-color:var(--accent)}
+.step:disabled{color:#b5b5b5;cursor:default}
+.step:focus-visible{outline:2px solid #338ced;outline-offset:2px}
+/* The switch for whose errors are marked: two joined buttons over the radio inputs. */
+.switch{display:inline-flex;border:1px solid var(--axis);border-radius:6px;overflow:hidden;background:var(--surface)}
+.switch label{position:relative;display:inline-flex;align-items:center;margin:0;padding:4px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+.switch label+label{border-left:1px solid var(--axis)}
+.switch input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.switch label:has(input:checked),.switch .dash-options-list-option.selected{background:var(--bar)}
+/* Dash marks the chosen option `selected` and colours it itself; white wins here. */
+.switch .dash-options-list-option.selected,.switch .dash-options-list-option.selected *{color:#ffffff}
+.switch label:has(input:focus-visible){outline:2px solid #338ced;outline-offset:-2px}
 
 @media(prefers-reduced-motion:reduce){.drawer{transition:none}}
 @media(max-width:900px){.grid-2,.shapes{grid-template-columns:minmax(0,1fr)}.scope{display:none}.topbar{gap:12px}}

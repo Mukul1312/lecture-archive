@@ -1,4 +1,4 @@
-"""The evaluation's own pages, on this machine only: Overview, Lectures, Stops and Errors.
+"""The evaluation's own pages, on this machine only: Overview, Lectures, Lecture, Stops and Errors.
 
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app                 # the newest tables
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval/<export>
@@ -20,6 +20,10 @@ above what they scope, figures in tiles, one chart per question, and a stop open
 on the right so the list it came from stays in view. The panel closes on a click outside it,
 on Escape or on its x (`assets/drawer.js`). Colours are the dataviz skill's checked
 palette, one per language, always beside the language's name.
+
+The Lecture page is the tape grown into a reading view (plan 2j, decision 2): the tape is the
+strip at the top, and under it the lecture runs as text, a stretch at a time, each stop's words
+in an outline that opens the stop.
 """
 
 import argparse
@@ -47,7 +51,11 @@ PARTS = {"in_the_figure": None, "no_stop_asks_about": "#c2c2c2",
 MARKS = (("correct", "written as said"), ("wrong", "written wrong"),
          ("extra", "written, nothing said"), ("missing", "said, not written"),
          ("uncounted", "not counted"))
-PAGES = (("/", "Overview"), ("/lectures", "Lectures"), ("/stops", "Stops"), ("/errors", "Errors"))
+PAGES = (("/", "Overview"), ("/lectures", "Lectures"), ("/lecture", "Lecture"), ("/stops", "Stops"),
+         ("/errors", "Errors"))
+# The stretch shown under the strip: the accent at a low strength, apart from the grey of the
+# stretches nobody answered.
+STRETCH_FILL = "rgba(37, 125, 224, 0.12)"
 
 
 def colour(language: str) -> str:
@@ -87,7 +95,8 @@ def build(tables, checked: int):
     overview = lru_cache(None)(lambda: views.overview(tables))
     pairs = lru_cache(None)(lambda language: views.confused_pairs(tables, language))
     found_runs = lru_cache(None)(lambda language: views.runs(tables, language))
-    tape = lru_cache(None)(lambda lecture: views.tape(tables, lecture))
+    tape = lru_cache(None)(lambda lecture, marks: views.tape(tables, lecture, marks=marks))
+    tape_length = lru_cache(None)(lambda lecture: views.tape_seconds(lecture, tables)[0])
     matrix = lru_cache(None)(lambda: views.lecture_matrix(tables))
 
     order = list(views.NAMES)
@@ -195,8 +204,8 @@ def build(tables, checked: int):
     def route(path, search):
         path = path or "/"
         query = {name: values[0] for name, values in parse_qs((search or "").lstrip("?")).items()}
-        pages = {"/": overview_page, "/lectures": lectures_page, "/stops": stops_page,
-                 "/errors": errors_page}
+        pages = {"/": overview_page, "/lectures": lectures_page, "/lecture": lecture_page,
+                 "/stops": stops_page, "/errors": errors_page}
         nav = [dcc.Link(label, href=href, className="tab active" if href == path else "tab")
                for href, label in PAGES]
         page = pages.get(path)
@@ -421,8 +430,9 @@ def build(tables, checked: int):
             html.Td(html.Div([
                 dcc.Link("Stops", href=f"/stops?lecture={row['lecture']}",
                          title="This lecture's stops, on the Stops page"),
-                dcc.Link("Tape", href=f"/errors?lecture={row['lecture']}",
-                         title="This lecture's errors along the tape, on the Errors page"),
+                dcc.Link("Lecture", href=f"/lecture?lecture={row['lecture']}",
+                         title="This lecture as running text under its tape, on the Lecture "
+                               "page"),
             ], className="links")),
         ]) for row in rows]
         return html.Div([
@@ -517,8 +527,15 @@ def build(tables, checked: int):
 
     # ---- the stop panel ---------------------------------------------------------------------------
     def words(spans):
-        return [html.Span(span["text"], className=f"w w-{span['mark']}", title=span["detail"])
-                for span in spans]
+        """Each word in its mark, with a space between them: without one, a long line has
+        nowhere to break and runs past the panel's edge."""
+        out = []
+        for span in spans:
+            if out:
+                out.append(" ")
+            out.append(html.Span(span["text"], className=f"w w-{span['mark']}",
+                                 title=span["detail"]))
+        return out
 
     def context_block(context):
         """The stop among the transcript's words around it: each run of words over the stop it
@@ -625,14 +642,15 @@ def build(tables, checked: int):
         return "drawer"
 
     # ---- Errors ---------------------------------------------------------------------------------
-    def errors_page(query):
-        lecture = query.get("lecture") or lecture_options[0]["value"]
+    def errors_page(_query):
         return html.Div([
             html.Div([html.H1("Errors"),
-                      html.P("Where ElevenLabs goes wrong in the lecturer's stops. Wrong, "
-                             "missing and invented words come from the strict alignment, which "
-                             "forgives nothing; the figure forgives a romanisation a reader "
-                             "accepts. Key terms are step 10 and not on this page.",
+                      html.P(["Where ElevenLabs goes wrong in the lecturer's stops. Wrong, "
+                              "missing and invented words come from the strict alignment, which "
+                              "forgives nothing; the figure forgives a romanisation a reader "
+                              "accepts. Key terms are step 10 and not on this page. One "
+                              "lecture's errors along its tape are on the ",
+                              dcc.Link("Lecture", href="/lecture"), " page."],
                              className="lede")], className="page-head"),
             html.Div([
                 html.Label("Language", htmlFor="errors-language", className="filter-label"),
@@ -641,17 +659,6 @@ def build(tables, checked: int):
                 html.Span("Every lecture: the lecturer's settled stops", className="count"),
             ], className="filters"),
             html.Div(id="errors-tiles", className="tiles five"),
-            panel("Errors along the tape", html.Div(id="tape-summary"),
-                  dcc.Graph(id="tape-graph", config={"displayModeBar": False}),
-                  html.Div(id="tape-key", className="legend"),
-                  note="Each stop at its place in the lecture: the lecturer's stops by their "
-                       "error count, the chosen language in colour, other languages grey. Lanes "
-                       "below zero hold stops outside the figure. Grey bands were not answered: "
-                       "a gap, not agreement. Hollow dots are the owner's trial answers. Click a "
-                       "dot to open the stop.", wide=True,
-                  tools=[html.Label("Lecture", htmlFor="tape-lecture", className="filter-label"),
-                         dcc.Dropdown(id="tape-lecture", options=lecture_options, value=lecture,
-                                      clearable=False, className="picker")]),
             html.Div(id="errors-content"),
         ])
 
@@ -715,20 +722,115 @@ def build(tables, checked: int):
                       html.Span(f"{row['runs']:,}", className="num")], className="shape-row")
             for row in shape], className="shape")
 
-    lanes = {"not-lecturer": -1, "timing-in-doubt": -2, "not-played": -3, "nothing": -4}
-    lane_names = {"not-lecturer": "not the lecturer", "timing-in-doubt": "timing in doubt",
-                  "not-played": "nobody played it", "nothing": "nothing settled"}
+    # ---- Lecture: the tape as a strip, and under it the lecture as running text ------------------
+    # Lanes below zero, top down, for stops whose errors are not counted; only the lanes a lecture
+    # has are drawn.
+    LANES = (("not-lecturer", "not the lecturer"), ("timing-in-doubt", "timing in doubt"),
+             ("not-played", "nobody played it"), ("nothing", "nothing settled"),
+             ("no-version", "no version in this text"))
+    marks_options = [{"label": label, "value": value} for value, label in views.SYSTEMS.items()]
+
+    def lecture_page(query):
+        lecture = query.get("lecture")
+        if lecture not in tables.titles:
+            lecture = lecture_options[0]["value"]
+        return html.Div([
+            html.Div([html.H1(id="lecture-title"),
+                      html.P("What was said, each word from the stop that settled it, with one "
+                             "text's errors marked. The strip shows the whole lecture and the "
+                             "text two minutes of it. Click a stop's words, or its dot on the "
+                             "strip, to open it on the right.", className="lede")],
+                     className="page-head"),
+            html.Div([
+                html.Label("Lecture", htmlFor="lecture-pick", className="filter-label"),
+                dcc.Dropdown(id="lecture-pick", options=lecture_options, value=lecture,
+                             clearable=False, className="picker"),
+                html.Span("Errors marked", className="filter-label"),
+                dcc.RadioItems(id="lecture-marks", options=marks_options, value="elevenlabs",
+                               inline=True, className="switch"),
+                html.Span("Both set the strip and the text", className="count"),
+            ], className="filters"),
+            panel("Errors along the tape", html.Div(id="tape-summary"),
+                  dcc.Graph(id="tape-graph", config={"displayModeBar": False}),
+                  html.Div(id="tape-key", className="legend"),
+                  note="Each stop at its place in the lecture: the lecturer's stops by the "
+                       "errors there of the text chosen above, in their language's colour. Lanes "
+                       "below zero hold stops whose errors are not counted. Grey bands were not "
+                       "answered: a gap, not agreement. Hollow dots are the owner's trial "
+                       "answers. Click a dot to open its stop and move the text to it.",
+                  wide=True),
+            panel("What was said", html.Div(id="lecture-text", className="lecture-text"),
+                  html.Div(id="lecture-notes"), text_key(), wide=True,
+                  tools=[html.Button("‹ Earlier", id="lecture-earlier", n_clicks=0,
+                                     className="step"),
+                         html.Span(id="lecture-where", className="where"),
+                         html.Button("Later ›", id="lecture-later", n_clicks=0,
+                                     className="step")]),
+            dcc.Store(id="lecture-window", data={"lecture": lecture, "start": 0.0}),
+        ])
+
+    def text_key():
+        def item(sample, label):
+            return html.Span([sample, label])
+        return html.Div([
+            item(html.Span("words", className="lt-run lt-stop lt-said key-sample"),
+                 "one stop's words: click to open it"),
+            item(html.Span("wrong", className="w-wrong"), "written wrong"),
+            item(html.Span("said", className="w-missing"), "said, not written"),
+            item(html.Span("extra", className="w-extra"), "written, nothing said"),
+            item(html.Span("grey", className="w-never"), "never asked"),
+            item(html.Span(" ", className="lt-run lt-stop lt-nothing-said key-sample"),
+                 "a stop where nothing was said"),
+            item(html.Span("word", className="lt-run lt-two-stops key-sample"),
+                 "one word two stops settle, shown once"),
+            item(html.Span("words", className="lt-run lt-stop lt-flag key-sample"),
+                 "two readings of one moment, for a person to look at"),
+            item(html.Span("words", className="lt-run lt-stop lt-outside key-sample"),
+                 "not counted, named where it starts"),
+            item(html.Span("words", className="lt-run lt-stop lt-unsettled key-sample"),
+                 "not settled: the transcript's words, unchecked"),
+        ], className="legend text-key")
+
+    def window_start(window, lecture):
+        return window["start"] if window and window.get("lecture") == lecture else 0.0
+
+    @app.callback(Output("lecture-title", "children"), Input("lecture-pick", "value"))
+    def lecture_title(lecture):
+        return tables.titles.get(lecture, lecture)
+
+    # The stretch: Earlier and Later step by its length; a dot outside it moves it there; another
+    # lecture starts at its beginning. The drag selection on the strip is slice 4.
+    @app.callback(Output("lecture-window", "data"),
+                  Input("lecture-earlier", "n_clicks"), Input("lecture-later", "n_clicks"),
+                  Input("tape-graph", "clickData"), Input("lecture-pick", "value"),
+                  State("lecture-window", "data"), prevent_initial_call=True)
+    def lecture_moved(_earlier, _later, click, lecture, window):
+        seconds, start = tape_length(lecture), window_start(window, lecture)
+        trigger = ctx.triggered_id
+        if trigger == "lecture-earlier":
+            start -= views.STRETCH
+        elif trigger == "lecture-later":
+            start += views.STRETCH
+        elif trigger == "tape-graph":
+            if not click or not click.get("points"):
+                return no_update
+            at = click["points"][0]["x"] * 60
+            low, high = views.stretch(start, seconds)
+            if low <= at < high:
+                return no_update
+            start = views.stretch_at(at, seconds)[0]
+        return {"lecture": lecture, "start": views.stretch(start, seconds)[0]}
 
     @app.callback(Output("tape-graph", "figure"), Output("tape-summary", "children"),
-                  Output("tape-key", "children"), Input("tape-lecture", "value"),
-                  Input("errors-language", "value"))
-    def tape_view(lecture, language):
+                  Output("tape-key", "children"), Input("lecture-pick", "value"),
+                  Input("lecture-marks", "value"), Input("lecture-window", "data"))
+    def strip_view(lecture, marks, window):
         try:
-            found = tape(lecture)
+            found = tape(lecture, marks)
         except views.Refused as refusal:
             return go.Figure(), html.Div(str(refusal), className="refusal"), None
+        low, high = views.stretch(window_start(window, lecture), tape_length(lecture))
         summary = html.Div([
-            html.Span(found["title"], className="strong"),
             html.Span(f"{found['minutes']:.1f} minutes"),
             html.Span(f"{found['settled_stops']:,} of {found['stops']:,} stops settled"),
             html.Span(f"stops cover {found['asked_share']} of the tape, settled ones "
@@ -738,34 +840,43 @@ def build(tables, checked: int):
         ], className="summary")
         problems = (html.Div("Timing problems: " + "; ".join(found["problems"]),
                              className="refusal") if found["problems"] else None)
-        key = [html.Span([html.Span(className="key dot", style={"background": colour(language)}),
-                          f"{views.name(language)}, the lecturer"]),
-               html.Span([html.Span(className="key dot grey"), "other languages"]),
-               html.Span([html.Span(className="key band"), "not answered"])]
-        return tape_figure(found, language), html.Div([summary, problems]), key
+        present = {p["language"] for p in found["points"] if p["lane"] is None}
+        key = ([html.Span([html.Span(className="key dot", style={"background": colour(language)}),
+                           views.name(language)])
+                for language in views.FIGURE_LANGUAGES if language in present]
+               + ([html.Span([html.Span(className="key dot grey"), "other languages"])]
+                  if present - set(views.FIGURE_LANGUAGES) else [])
+               + [html.Span([html.Span(className="key band"), "not answered"]),
+                  html.Span([html.Span(className="key band stretch"), "the stretch shown below"])])
+        return strip_figure(found, low, high), html.Div([summary, problems]), key
 
-    def tape_figure(found, language):
+    def strip_figure(found, low, high):
         figure = go.Figure()
+        lanes = [lane for lane, _ in LANES if any(p["lane"] == lane for p in found["points"])]
+        top = max([p["errors"] or 0 for p in found["points"] if p["lane"] is None] + [3])
+        # A lane is a sixth of the error scale deep, so its label has room however high it runs.
+        unit = max(1.0, top / 6)
+        depth = {lane: -(n + 1) * unit for n, lane in enumerate(lanes)}
         groups = {}
         for point in found["points"]:
-            where = point["counts_in"]
-            group = ("chosen" if where == "lecturer" and point["language"] == language
-                     else "other" if where == "lecturer" else where)
+            group = (point["lane"] if point["lane"] else
+                     point["language"] if point["language"] in COLOURS else "other")
             groups.setdefault(group, []).append(point)
-        for group in ("other", "not-lecturer", "timing-in-doubt", "not-played", "nothing", "chosen"):
+        order = [*lanes, "other", *[language for language in views.FIGURE_LANGUAGES]]
+        for group in order:
             points = groups.get(group, [])
             if not points:
                 continue
-            lecturer = group in ("chosen", "other")
-            fill = colour(language) if group == "chosen" else OTHER if group == "other" else "#c2c2c2"
+            counted = group not in depth
             figure.add_trace(go.Scatter(
                 x=[p["minute"] for p in points],
-                y=[p["errors"] if lecturer else lanes[group] for p in points],
+                y=[p["errors"] if counted else depth[group] for p in points],
                 customdata=[p["key"] for p in points],
                 hovertext=[p["hover"] + (" (owner's trial)" if p["owner_trial"] else "")
                            for p in points],
                 hoverinfo="text", mode="markers",
-                marker={"size": 9 if group == "chosen" else 7, "color": fill,
+                marker={"size": 8 if counted else 7,
+                        "color": colour(group) if counted else "#c2c2c2",
                         "line": {"color": "#ffffff", "width": 1.5},
                         "symbol": ["circle-open" if p["owner_trial"] else "circle"
                                    for p in points]}))
@@ -773,18 +884,86 @@ def build(tables, checked: int):
             figure.add_vrect(x0=gap["from_minute"],
                              x1=max(gap["to_minute"], gap["from_minute"] + 0.05),
                              fillcolor="#eeeeee", opacity=1, line_width=0, layer="below")
-        top = max([p["errors"] or 0 for p in found["points"]] + [3])
+        figure.add_vrect(x0=low / 60, x1=high / 60, fillcolor=STRETCH_FILL, opacity=1,
+                         line_width=0, layer="below")
         step = max(1, top // 5)
         ticks = list(range(0, top + 1, step))
+        names = dict(LANES)
         figure.update_layout(graph_layout(
-            360, margin={"l": 120, "r": 24, "t": 8, "b": 40},
+            300, margin={"l": 150, "r": 24, "t": 8, "b": 40},
             xaxis=axis(range=[0, found["minutes"]], title="minutes into the lecture"),
-            yaxis=axis(tickvals=[-4, -3, -2, -1] + ticks,
-                       ticktext=[lane_names["nothing"], lane_names["not-played"],
-                                 lane_names["timing-in-doubt"], lane_names["not-lecturer"]]
-                       + [str(t) for t in ticks],
-                       range=[-4.6, top + 0.8], title="errors at the stop")))
+            yaxis=axis(tickvals=[depth[lane] for lane in lanes] + ticks,
+                       ticktext=[names[lane] for lane in lanes] + [str(t) for t in ticks],
+                       range=[-(len(lanes) + 0.6) * unit, top + 0.8],
+                       title="errors at the stop")))
         return figure
+
+    @app.callback(Output("lecture-text", "children"), Output("lecture-where", "children"),
+                  Output("lecture-notes", "children"), Output("lecture-earlier", "disabled"),
+                  Output("lecture-later", "disabled"), Input("lecture-pick", "value"),
+                  Input("lecture-marks", "value"), Input("lecture-window", "data"))
+    def text_view(lecture, marks, window):
+        seconds = tape_length(lecture)
+        low, high = views.stretch(window_start(window, lecture), seconds)
+        where = f"{views.clock(low)} to {views.clock(high)} of {views.clock(seconds)}"
+        found = views.lecture_text(tables, lecture, marks=marks, start=low, end=high)
+        if found["refusal"]:
+            return (html.Div(found["refusal"], className="refusal"), where, None, True, True)
+        notes = [html.P(f"#{entry['stop']} lies near {views.clock(entry['start'])} and could not "
+                        "be placed in the text; its own panel says why.", className="note")
+                 for entry in found["unplaced"]]
+        if found["elevenlabs_words"]:
+            notes.append(html.P("ElevenLabs's word beside a never-asked word cannot be shown: "
+                                f"{found['elevenlabs_words']}.", className="note boxed"))
+        runs = views.text_runs(found)
+        body = text_children(runs) if runs else html.P("Nothing in this stretch.",
+                                                       className="note")
+        return body, where, notes or None, low <= 0, high >= seconds
+
+    def text_children(runs):
+        """Each run as an inline span, so a stop's words wrap with the sentence; a stop's run
+        is a button for the mouse and the keyboard (Enter, in assets/drawer.js)."""
+        out, seen = [], set()
+        for n, run in enumerate(runs):
+            words = []
+            for i, word in enumerate(run["words"]):
+                if i:
+                    words.append(" ")
+                words.append(html.Span(word["text"], title=word["title"],
+                                       className=f"w-{word['mark']}" if word["mark"] else None))
+            if run["kind"] == "nothing-said":
+                words = [" "]
+            head = []
+            if run["opens"]:
+                head.append(html.Span(run["opens"], className="lt-opens"))
+            if run["flagged"] and not seen.issuperset(run["flags"]):
+                head.append(html.Span("two readings", className="lt-flag-chip"))
+                seen.update(run["flags"])
+            classes = (f"lt-run lt-{run['kind']} lt-{run['state']}"
+                       + (" lt-flag" if run["flagged"] else ""))
+            if run["key"]:
+                out.append(html.Span(head + [html.Span(words, className=classes + " lt-stop",
+                                                       title=run["title"], tabIndex=0,
+                                                       role="button",
+                                                       id={"type": "text-stop", "key": run["key"],
+                                                           "n": n}, n_clicks=0)]))
+            else:
+                out.append(html.Span(head + [html.Span(words, className=classes)]))
+            out.append(" ")
+        return out
+
+    # A stop's words in the text, and its dot on the strip, open it in the panel. A new stretch's
+    # runs start with no clicks, so only a real click (a count above zero) opens anything.
+    @app.callback(Output("drawer-title", "children", allow_duplicate=True),
+                  Output("drawer-body", "children", allow_duplicate=True),
+                  Output("drawer", "className", allow_duplicate=True),
+                  Input({"type": "text-stop", "key": ALL, "n": ALL}, "n_clicks"),
+                  prevent_initial_call=True)
+    def text_opened(_clicks):
+        clicked = ctx.triggered_id
+        if not clicked or not ctx.triggered or not ctx.triggered[0]["value"]:
+            return no_update, no_update, no_update
+        return open_drawer(clicked["key"])
 
     @app.callback(Output("drawer-title", "children", allow_duplicate=True),
                   Output("drawer-body", "children", allow_duplicate=True),

@@ -1380,8 +1380,8 @@ end and its index in the transcript.
 - **Tables 0.2 are refused.** Only 0.3 record the reached words, and without them rule 1
   cannot be kept.
 
-**The first build note, checked against the data: the data disagrees, and it is Mukul's to
-confirm.** The note said that a span-edge word whose two stops settled *different* text is
+**The first build note, checked against the data: the data disagrees. Mukul confirmed on
+8 December: "leave the six unflagged".** The note said that a span-edge word whose two stops settled *different* text is
 shown like the red cases. The first build did that, and found 6 such pairs on the export of
 7 December. All six were read, and none is two readings of one moment:
 
@@ -1393,8 +1393,7 @@ shown like the red cases. The first build did that, and found 6 such pairs on th
   moments whose words happen to match.
 
 So the span-edge rule now joins only a word that both answers keep, and it flags nothing. The
-test was changed first and seen failing. If Mukul wants these six in red anyway, that is one
-condition in `_span_edge`.
+test was changed first and seen failing.
 
 **Measured on the real tables 0.3 (export `2026-12-07T161906Z`), in memory, nothing written.**
 
@@ -1491,6 +1490,132 @@ changed:
 **Next: slice 3,** the page: the text under the strip, the switch, and a click that opens the
 stop panel. Paste: "Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3'
 and 'Step 4'), then sections 2k, 2l and 2m. Then do Step 4, slice 3 only."
+
+## 2n. Update, 8 December 2026: Step 4, slice 3, the Lecture page (build chat)
+
+**Built, tests passing, checked in Chrome, committed and not pushed.** Mukul confirmed 2m's
+span-edge reading first: "leave the six unflagged".
+
+**The page.** The app has a fifth page, **Lecture** (`/lecture?lecture=<key>`), between
+Lectures and Stops. It has three parts:
+
+- **The picker and the switch.** "Errors marked" chooses ElevenLabs or the published
+  transcript. Both the strip and the text follow it.
+- **"Errors along the tape", the strip.** This is the tape that was on the Errors page, grown
+  into the Lecture page (decision 2).
+  - Each of the lecturer's stops sits at its time, at its errors against the chosen text, in its
+    language's colour. Hollow dots are the owner's trial.
+  - Stops that count nowhere sit in lanes below zero, and only the lanes present are drawn:
+    "not the lecturer", "timing in doubt", "nobody played it", "nothing settled", and "no
+    version in this text". The last is new, for a stop the chosen text has no version of.
+  - Grey bands are stretches nobody answered. A blue band is the stretch shown below.
+  - Hovering a dot says, for example, "ElevenLabs: 1 error in 1 word".
+- **"What was said", the running text** of 2m, two minutes at a time (`views.STRETCH`).
+  - Earlier and Later step by two minutes, and the header says where the text is ("4:00 to 6:00
+    of 8:13").
+  - Clicking a dot outside the band moves the text there, a quarter of the way in, and opens
+    the stop. A dot inside the band opens the stop and leaves the text where it is.
+  - Changing the lecture starts the text at 0:00 again.
+
+**The text, as drawn.** `views.text_runs` groups the running text into runs: one stop's words
+together, never-asked words together, an empty place, or one word two stops settle.
+
+- **A stop's words** sit in one light box. Clicking it opens that stop in the side panel, and so
+  do Enter and Space when it has focus. The panel stays open when another stop is clicked.
+- **Marks**, the styles the Stops page already used:
+  - a wrong word is amber with a wavy underline, and its hover gives the chosen text's word;
+  - a word said and not written is blue, italic and starts with "+";
+  - a word written where nothing was said is red and struck through.
+
+  Never-asked words are grey and have no box.
+- **An empty box** is a stop settled as saying nothing.
+- **A double outline** is one word settled by two stops at a span edge (2m rule 2).
+- **A red outline**, with one "two readings" chip on the first run, is a flag (2m rule 3).
+- **Shading** is a stop outside the figure, and a dashed box is one not settled. A chip names
+  where such a stretch starts ("nothing settled", "not the lecturer").
+- **Every word's hover** says how it fared and which stop settled it, then gives that stop's
+  help. Each run's hover gives its stops' help and notes.
+- **A key** under the text names every one of these.
+
+**Moved and renamed.**
+
+- The Errors page no longer has the tape. Its lede points to the Lecture page.
+- The Lectures page's "Tape" link is now "Lecture", and it opens this page.
+- `views.tape` takes `marks` and refuses an unknown text.
+
+**Checked in Chrome (`ui-ux-design` skill loaded), on port 8063.** Each of these was done in the
+browser and seen working:
+
+- the switch;
+- Earlier and Later;
+- dot clicks inside and outside the band;
+- clicking words, and Enter on a focused run;
+- closing the panel by clicking outside it, by Escape and by the ×;
+- the lecture picker;
+- the Lectures page's link;
+- the Errors, Overview and Stops pages.
+
+The browser console showed no errors, and neither did the server log. Two cases were looked at
+closely:
+
+- **The 4:41 case of 2m** under the published text.
+- **BG 3.37 at 40:40 to 42:40.** The word-order flag #0414/#0415 has one chip and red outlines,
+  and "Krishna." (#0418/#0417) has the double outline.
+
+**Found in Chrome and fixed.**
+
+| Found | Fix |
+|---|---|
+| The boxes were heavy enough to hide the words | Lighter border, less padding, more line height |
+| The key had no entry for the empty box | Entry added |
+| The chosen switch label was purple on black: Dash 4 colours `.selected` itself | White, by a rule after Dash's |
+| At 12 errors the lanes below zero were squeezed flat | Lane depth grows with the tallest dot |
+| The stop panel scrolled sideways on long texts: #0075 put 11 spans on one line, 23 px past the edge | Spaces between the word spans |
+| A missing word's "+" could end one line with its word on the next | A no-break space in the mark |
+| Hovers said "1 errors in 1 words" | The singular, here and in slice 1's stop help |
+
+The sideways scroll was **not new**: `words()` in `app.py` never put spaces between word spans,
+so the Stops page's panel had it too. After the fix #0075's panel is 544 px wide and scrolls
+544 px.
+
+**Limits.**
+
+- **The page address does not follow the view.** It names the lecture only when a link opened
+  it, and a reload returns to 0:00. That is slice 4, with dragging on the strip.
+- **The stop that is open is marked only while its words have focus.** A click anywhere else
+  drops the mark and keeps the panel.
+- **The 8 flags 2m could not vouch for** are drawn like the others: nobody has listened to them.
+- **About 130 KB per two minutes.** The Arrival address at 4:00 to 6:00 is 106 runs. That is
+  quick on this machine but was not measured further.
+- **Typing in the lecture picker's search box** did not reach it from the browser tool. Clicking
+  a lecture works, and the search box was not checked by hand.
+
+**Tests:** 70 in `tests/eval_app`, the 63 before and 7 new, written first and seen failing:
+
+- 5 on `text_runs` and the strip in the made-up lecture of 2m;
+- 2 on `stretch` and `stretch_at`.
+
+The singular was added to the strip test and seen failing before the code changed.
+
+**Not done here:** nothing was written under `data/reference`, and nothing was pushed. Ports
+8060, 8061 and 8062 were left alone.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_app.test_views`: 70 tests, OK.
+2. Open `http://127.0.0.1:8063/lecture`. The Arrival address shows its strip, with the blue band
+   at 0:00 to 2:00 and the text below.
+3. Click "The published transcript". The dots rise, and a "no version in this text" lane
+   appears.
+4. Press Later twice. The band and the header move to 4:00 to 6:00.
+5. Click any boxed words. The stop opens on the right; click other words and it changes.
+6. Pick BG 3.37 and click the dot near minute 41. The text moves there, and you can see the red
+   "two readings" flag and the double-outlined "Krishna.".
+7. Open Lectures and click "Lecture" on any row. That lecture's page opens.
+
+**Next: slice 4,** the strip's drag selection and the view held in the page address. Paste:
+"Read `docs/plan-evaluation-dashboard-2026-11-29.md` section 2j ('Step 3' and 'Step 4'), then
+sections 2k, 2l, 2m and 2n. Then do Step 4, slice 4 only."
 
 ## 3. Rules that bind this work
 

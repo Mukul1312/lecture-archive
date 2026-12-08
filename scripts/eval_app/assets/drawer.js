@@ -1,8 +1,10 @@
 /* The stop panel closes on a click outside it, on Escape, and on its x button.
 
-   A click on something that opens a stop (a row of a stop list, the tape) is left alone, so the
-   panel moves straight to that stop instead of closing first. A click counts as outside only if
-   the press began outside too, so selecting text in the panel never closes it.
+   A click on something that opens a stop (a row of a stop list, the tape, a stop's words in the
+   Lecture page's text) is left alone, so the panel moves straight to that stop instead of
+   closing first. A stop's words are a button for the keyboard too: Enter or Space opens it. A
+   click counts as outside only if the press began outside too, so selecting text in the panel
+   never closes it.
 
    Closing goes through Dash's own store (dash_clientside.set_props). Removing the "open" class
    by hand would leave the store saying "open", and the next stop would then not open. Closing
@@ -27,8 +29,13 @@
     return !!drawer && drawer.classList.contains("open");
   }
 
+  function opensAStop(target) {
+    return !!(target.closest && target.closest(".lt-stop"));
+  }
+
   function outside(target) {
-    return !inside(target, "drawer") && !OPENERS.some(function (id) { return inside(target, id); });
+    return !inside(target, "drawer") && !opensAStop(target) &&
+      !OPENERS.some(function (id) { return inside(target, id); });
   }
 
   function clearOpeners(set) {
@@ -67,6 +74,10 @@
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && isOpen()) {
       close();
+    } else if ((event.key === "Enter" || event.key === " ") && event.target.classList &&
+               event.target.classList.contains("lt-stop")) {
+      event.preventDefault();
+      event.target.click();
     }
   });
 

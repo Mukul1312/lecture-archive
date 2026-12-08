@@ -1035,6 +1035,86 @@ class LectureText(Folder):
         self.assertIsNone(never["elevenlabs"])
         self.assertIn("cannot be shown", never["help"])
 
+    # ---- the page (plan 2j, Step 4, slice 3) ----------------------------------------------------
+
+    def test_the_page_draws_each_stops_words_as_one_run_and_never_asked_words_together(self):
+        runs = views.text_runs(self.text())
+        self.assertEqual([(run["kind"], run["stops"], [word["text"] for word in run["words"]])
+                          for run in runs[:7]], [
+            ("stop", ["0001"], ["Thank", "you,"]),
+            ("never-asked", [], ["all.", "Today"]),
+            ("stop", ["0002"], ["we"]),
+            ("stop", ["0003"], ["speak", "of", "it."]),
+            ("stop", ["0004"], ["You", "have"]),
+            ("stop", ["0005"], ["just"]),
+            ("nothing-said", ["0006"], [])])
+        self.assertEqual((runs[0]["key"], runs[1]["key"]), (f"{LECTURE}/0001", None))
+        self.assertEqual([word["mark"] for word in runs[1]["words"]], ["never", "never"])
+        self.assertEqual(runs[2]["words"][0]["mark"], "wrong")
+        # Every stop shown, once each: the runs hold every item of the text, in its order.
+        self.assertEqual([word["text"] for run in runs for word in run["words"]],
+                         [item["text"] for item in self.text()["items"] if item["text"]])
+
+    def test_a_words_hover_says_how_it_fared_and_which_stop_settled_it(self):
+        runs = {tuple(run["stops"]): run for run in views.text_runs(self.text())}
+        we = runs[("0002",)]["words"][0]
+        self.assertIn('ElevenLabs wrote "they" here', we["title"])
+        self.assertIn("#0002, word-disagreement", we["title"])
+        self.assertIn("#0002, word-disagreement", runs[("0002",)]["title"])
+        # A stop's notes travel with it: #0005's typed fix.
+        self.assertIn('typed "you have just"', runs[("0005",)]["title"])
+
+    def test_a_word_two_stops_settle_is_its_own_run_and_shows_the_error_the_tables_count(self):
+        runs = {tuple(run["stops"]): run for run in views.text_runs(self.text())}
+        edge = runs[("0016", "0015")]
+        self.assertEqual((edge["kind"], edge["key"]), ("two-stops", f"{LECTURE}/0016"))
+        # ElevenLabs's copy is in #0016, so #0015 counts the word missing: the page shows that.
+        self.assertEqual([(word["text"], word["mark"]) for word in edge["words"]],
+                         [("Krishna.", "missing")])
+        self.assertIn("#0015", edge["title"])
+        self.assertEqual([word["text"] for word in runs[("0016",)]["words"]], ["Oh,"])
+
+    def test_flagged_runs_and_stretches_outside_the_figure_are_named(self):
+        runs = views.text_runs(self.text())
+        self.assertEqual(sorted(s for run in runs if run["flagged"] for s in run["stops"]),
+                         ["0008", "0009", "0011", "0013"])
+        self.assertEqual([(run["stops"], run["opens"]) for run in runs if run["opens"]],
+                         [(["0019"], "nothing settled"), (["0020"], "not the lecturer")])
+        self.assertEqual({run["state"] for run in runs if run["stops"] == ["0020"]}, {"outside"})
+
+    def test_the_strip_counts_the_errors_of_the_text_the_switch_marks(self):
+        self.text()
+        tables = views.load(self.folder)
+        for marks, at_0002, edge in (("elevenlabs", 1, 0), ("published", 0, None)):
+            points = {point["stop"]: point
+                      for point in views.tape(tables, LECTURE, clips=self.clips,
+                                              marks=marks)["points"]}
+            self.assertEqual(points["0002"]["errors"], at_0002, marks)
+            self.assertIn(views.SYSTEMS[marks], points["0002"]["hover"])
+            self.assertEqual(points["0016"]["errors"], edge, marks)
+        # One error in one word is said as English says it, here and in the stop's own help.
+        self.assertTrue(points["0002"]["hover"].endswith("0 errors in 1 word."))
+        said = {tuple(run["stops"]): run for run in views.text_runs(self.text())}
+        self.assertIn("the import's count: 1 in 1 word.", said[("0002",)]["title"])
+        # A stop of the lecturer's that one text has no version of goes in a lane of its own.
+        self.assertEqual(points["0016"]["lane"], "no-version")
+        self.assertIsNone(points["0002"]["lane"])
+        self.assertEqual(points["0020"]["lane"], "not-lecturer")
+
+
+class Stretch(unittest.TestCase):
+    """The stretch of the lecture the text shows, until the strip's drag selection (slice 4)."""
+
+    def test_the_stretch_stays_inside_the_tape(self):
+        self.assertEqual(views.stretch(-5, 600), (0, 120))
+        self.assertEqual(views.stretch(550, 600), (480, 600))
+        self.assertEqual(views.stretch(0, 90), (0, 90))
+
+    def test_a_stretch_around_a_moment_starts_a_quarter_before_it(self):
+        self.assertEqual(views.stretch_at(300, 600), (270, 390))
+        self.assertEqual(views.stretch_at(10, 600), (0, 120))
+        self.assertEqual(views.stretch_at(590, 600), (480, 600))
+
 
 class SaidMarked(unittest.TestCase):
     def test_what_was_said_is_marked_and_written_words_nothing_was_said_for_sit_in_place(self):
