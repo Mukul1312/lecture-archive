@@ -44,7 +44,9 @@ someone who never runs that workflow.
 | [0012](0012-narrator-voice-v1-is-a-minimum-local-studio.md) | Narrator Voice v1 is a minimum single-operator local studio, not a general production platform | Accepted 2026-09-03 | Remaining Narrator Voice v1 implementation, verification and rollout |
 | [0013](0013-narrator-voice-moves-to-its-own-repository.md) | Narrator Voice moves to its own repository; transcription and enhancement stay together here | Accepted 2026-09-16 | `src/heritage_archive/`, `tests/heritage_archive/` and the repository boundary |
 | [0014](0014-archive-rewrite-deferred-grow-from-demand.md) | The clean-room archive rewrite missed its start gate and is deferred; archive code grows from real demand | Accepted 2026-09-17 | `scripts/ggsm_transcription/`, `scripts/youtube_enhance/`, the future `lecture_archive` package |
+| [0015](0015-ssggsm-reconstruction-ownership.md) | SSGGSM reconstruction has separate ownership; existing flows remain in their repositories | Accepted scope, recorded 2026-10-21 | Reconstruction ownership and the narrow exception to ADR-0013/0014 |
 | [0016](0016-lecture-archive-publishes-the-review-format.md) | lecture-archive publishes the review format; the review app keeps a pinned copy | Accepted 2026-10-29 — decision 3 open, §2 | `contracts/review/`, `scripts/review_contract.py`, `scripts/review_package.py` |
+| [0017](0017-accuracy-is-measured-against-what-was-said.md) | "95% in each language" means 95% of what was said; the published transcript shows where to look but is never the yardstick | Accepted 2026-10-31 | The accuracy target; the meaning of every figure from `transcript_accuracy`, `compare_hosted` and `review_import` |
 
 **Reading order** for someone new: 0004 (why a rewrite at all) → 0002 (what the model is)
 → 0005 (where code goes) → 0001 (what is reused) → 0003 (the script cleanup, independent

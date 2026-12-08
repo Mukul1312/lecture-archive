@@ -48,6 +48,12 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Reconstruction:
+      - reconstruction/index.md
+      - Matching and trainable segmentation: reconstruction/tool-survey-2026-10-21.md
+      - How we will evaluate it: reconstruction/evaluation-2026-10-21.md
+      - First local batch: reconstruction/first-batch-2026-10-21.md
+      - T77 and MDR20 source map: reconstruction/overlap-map-2026-10-23.md
   - Transcription:
       - transcription/index.md
       - The method so far: transcription/methodology-2026-09-23.md
@@ -63,6 +69,8 @@ nav:
           - Does Melbourne's ranking hold on the archive?: transcription/archive-replication-2026-10-10.md
           - "The Sanskrit column was two languages": transcription/sanskrit-and-bengali-2026-09-23.md
           - Are the models wrong, or our reference?: transcription/who-is-wrong-adjudication-2026-09-23.md
+          - The first review answers (trial): transcription/first-review-answers-2026-10-30.md
+          - Where every word stands (living): transcription/where-every-word-stands.md
           - Should we fine-tune on his voice?: transcription/speaker-adaptation-2026-09-23.md
           - Does Whisper support Sanskrit?: transcription/whisper-sanskrit-2026-09-23.md
       - Surveys:
@@ -72,6 +80,17 @@ nav:
           - What language models can and cannot do: transcription/llm-roles-for-transcription-2026-09-22.md
       - Ground truth:
           - The 1985 transcripts are not reproducible: transcription/ggsm-transcript-reproducibility-2026-08-27.md
+  - Evaluation:
+      - evaluation/index.md
+      - Three checks on our own scorer: evaluation/instrument-checks-2026-11-29.md
+      - Evidence notes: evaluation/evidence-notes-2026-11-29.md
+      - Sources and links: evaluation/sources-and-links-2026-11-29.md
+      - Every link the tools returned: evaluation/link-audit-2026-11-29.md
+      - What to build the dashboard on: evaluation/dashboard-options-2026-11-29.md
+      - Links for the dashboard research: evaluation/link-audit-dashboard-2026-11-29.md
+      - Insights from another evaluation's research: evaluation/insights-from-another-evaluation-2026-12-07.md
+      - Which AWS services could serve it: evaluation/aws-services-2026-12-07.md
+      - Links for the AWS research: evaluation/link-audit-aws-2026-12-07.md
   - Odia:
       - odia/index.md
       - Odia ASR and intelligibility metrics: odia/odia-asr-and-intelligibility-metrics-2026-07-31.md
