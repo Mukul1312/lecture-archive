@@ -187,7 +187,36 @@ product is readable text with capitals, sentence breaks, paragraphing and IAST f
   verse. For scripture that is the difference between a gap and a fabrication. Nothing in the
   pipeline can currently decline to answer.
 - **Sanskrit should be scored by CER, not WER**, because sandhi fuses words and "half of WER is
-  spacing". Recommended, not implemented.
+  spacing". Recommended, not implemented. **Externally corroborated (2026-09-24):** a Deepgram
+  survey of the Indic-ASR metric literature reaches the same conclusion and cites a NAACL 2025
+  paper arguing CER tracks human judgement better than WER for multilingual ASR. Independent
+  agreement with a recommendation we made on our own evidence; not a reason to adopt it
+  unmeasured.
+
+- **Semantic metrics are rejected for this archive — BERTScore, and anything that scores
+  meaning rather than words.** The same survey proposes them as the fix for WER's failures on
+  Indian languages. They are the wrong instrument here, and the reason is the archive's own
+  standard: **this is a verbatim record of what he said.** A metric that rewards preserved
+  meaning rewards paraphrase.
+
+  The counter-example is measured, not hypothetical. Asked for Bengali under `language=en-IN`,
+  Deepgram rendered Bhaktivinoda Ṭhākura's song as *"Now I have come to your lotus feet, oh
+  lord"* — fluent, faithful in meaning, and **not a transcription at all**. It would score well
+  on BERTScore. Word-level scoring caught it: 3% of the song words recognisable. Adopting a
+  semantic metric would have hidden the single most informative failure we have found.
+
+- **Script mismatch reads as recognition failure, and it is worth 10+ points.** Deepgram's
+  `multi` returns Devanagari; scored against an IAST reference it shows **94.5%** Sanskrit
+  error, and **83.6%** after transliteration. The recogniser did not change — the alphabet did.
+  Any future system whose output is not already in the archive's IAST convention must be
+  transliterated **before** it is scored, or it will be rejected for a fault it does not have.
+
+- **The transliteration used on 2026-09-24 is hand-rolled and should not survive.** The
+  Devanagari→IAST and Bengali→Latin tables written for those two experiments are
+  approximations built for one test. If either result is carried forward, replace them with
+  **`indic-nlp-library`** (normalisation, tokenisation and syllabification for 22 Indian
+  languages), which is the tool the field uses for exactly this. Every figure resting on the
+  hand-rolled tables — notably the 83.6% and the 52% — is provisional until it does.
 
 ### Not yet considered at all
 

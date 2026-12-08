@@ -14,7 +14,14 @@
 > word written with diacritics, and Bengali transliteration carries as many as Sanskrit. Split
 > out (`sanskrit-and-bengali-2026-09-23.md`), ElevenLabs is **second-best at Sanskrit** rather
 > than poor, Deepgram gets **100%** of Bengali wrong, and flex `bn mixed` leads because it is
-> the only system that handles Bengali at all.
+> the only system that handles Bengali at all. That 100% is measured **under `language=en-IN`,
+> where Bengali is never attempted** - it is not a measurement of Deepgram's Bengali model,
+> which this project has never run.
+>
+> **Corrected a third time (2026-09-24).** Deepgram's row was produced by a request that did
+> not follow Deepgram's own documentation, and the systems were never parameter-matched. It has
+> been re-run properly. **The ranking did not change and the edit-site figure did not move at
+> all**; its WER improves 32.8% → 31.6%. See *Deepgram, re-run to its own documentation*.
 
 Nine transcription systems, three local and three hosted plus three combinations, measured on
 the Melbourne reference with one scorer. This is the first work in the project that reduces
@@ -45,6 +52,11 @@ which systems belong in the pipeline.
 - **Reference:** 6,613 scored tokens from the steward's verified review, 6,022 English and
   676 Sanskrit or names (counts differ slightly from earlier documents because of the
   normalisations above).
+- **One audio file and one scorer - but not one set of parameters.** Every system here got the
+  same audio and the same normalisations. They did **not** get equivalent settings, and this
+  section originally claimed a fairness it did not have. ElevenLabs and Sarvam were each run in
+  verbatim mode and each got a 50-keyterm variant; Deepgram got neither. Corrected on
+  2026-09-24 - see *Deepgram, re-run to its own documentation* below.
 
 Commands: `data/reference/melbourne_bakeoff.py` (cut, whisper, flex, fuse, score) and
 `data/reference/commercial_bakeoff.py` (deepgram, elevenlabs, sarvam).
@@ -139,10 +151,122 @@ and its WER rose slightly, so keyterms are not free everywhere.
 
 Its own documentation says that in English mode "speech in other, non-specified languages will
 not be transcribed", and it does not support Sanskrit at all. The measurement agrees: **89.5%
-of Sanskrit unrecognisable and 1,584 words dropped**, the worst of any system. It is
+of Sanskrit unrecognisable and 1,414 words dropped**, the worst of any system. It is
 extraordinary at speed — 517x real time, the whole lecture in 7.7 seconds for 29 cents — and
 its per-word confidence is the best-evidenced error signal available. If it has a role here it
 is as a fast confidence estimator, not as the transcriber.
+
+(The 1,584 this paragraph used to quote was a pre-adjudication figure that outlived the table
+above it. The table was always right; the prose was stale.)
+
+### 5b. Deepgram, re-run to its own documentation (2026-09-24)
+
+The steward doubted the result on the grounds that the run had not followed Deepgram's
+documentation. He was right about the run and wrong about the conclusion, and both halves are
+worth recording.
+
+**Three faults in the original request** (`data/reference/commercial_bakeoff.py`):
+
+1. **`filler_words` was never sent**, so it defaulted to off and fillers were stripped. This
+   archive is verbatim, and the same file switches ElevenLabs' `no_verbatim` off and picks
+   Sarvam's `verbatim` mode for exactly that reason. Deepgram alone was scored with its
+   fillers removed.
+2. **`punctuate=true` was sent alongside `smart_format=true`.** The documentation says
+   smart_format already turns punctuate on and the two should not both be sent.
+3. **Deepgram never got a keyterm run**, while ElevenLabs and Sarvam each got one with the
+   same 50 terms. Its published row was its worst configuration against their best.
+
+**Re-run with all three fixed** (`deepgram-nova3-en-in-verbatim*` in `data/reference/bakeoff/`):
+
+| run | WER | English | Sanskrit | dropped | wrong | invented | **edit sites** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| as published | 32.8% | 21.8% | 89.5% | 1,414 | 485 | 270 | **636** |
+| + verbatim, no double punctuate | 32.8% | 21.8% | 89.5% | 1,417 | 483 | 270 | **636** |
+| + verbatim + 50 keyterms | **31.6%** | **21.1%** | **89.0%** | 1,380 | 474 | 236 | **636** |
+
+**The verbatim fix recovered one word.** The prediction was that it would recover about thirty.
+Deepgram still writes "huh" **once** in the whole lecture where ElevenLabs writes it **41
+times**, with fillers explicitly requested. So Deepgram was never filtering those words - it
+cannot hear them. That is a worse finding for Deepgram than the misconfiguration would have
+been.
+
+**Keyterms bought 1.2 points of WER and zero edit sites.** The gain is real, and larger in WER
+terms than the same list gave ElevenLabs (0.4 points). But Sanskrit moved only 89.5% → 89.0%,
+because `keyterm` is a Nova-3 English feature and Sanskrit is not a language Deepgram supports;
+and **the number of places a human must stop and type did not change by one**, in any of the
+three runs. Keyterms corrected words *inside* error runs without removing a single run.
+
+That last result is the eight-point finding arriving again from a new direction: **error words
+and correction labour are different quantities, and only the second one is the steward's time.**
+
+**What the correction changes:** the WER to quote for a parameter-matched Deepgram is **31.6%,
+not 32.8%**. It is still last - 5 points behind Whisper and 11.8 behind ElevenLabs with
+keyterms - and 89.0% of the Sanskrit-and-Bengali track is still unrecognisable against a
+next-worst of 62.1%. **"Deepgram is out" survives its own fair test.**
+
+**Language coverage, confirmed against `GET /v1/models` on 2026-09-24:** `language=multi`
+covers exactly ten - `de en es fr hi it ja nl pt ru`. **Hindi is in it; Bengali is not.** `bn`
+and `bn-IN` are served as standalone languages. **No Sanskrit and no Odia appear anywhere in
+Deepgram's catalogue**, in any model's language list. That last one is a capability limit no
+parameter reaches.
+
+### 5c. The two experiments the survey planned and nobody ran (2026-09-24)
+
+**`language=multi` does not skip the verse. It transcribes it, in Devanagari.**
+
+Where `en-IN` drops chanted verse entirely - which is what its documentation promises - `multi`
+writes it: `जब स्मार्कण्डे उपाज` for *śrī mārkaṇḍeya uvāca*. Transliterated to IAST and
+re-scored:
+
+| Deepgram run | WER | English | Sanskrit | dropped | wrong | edit sites |
+|---|---:|---:|---:|---:|---:|---:|
+| `en-IN` verbatim + 50 keyterms | **31.6%** | **21.1%** | 89.0% | 1,380 | 474 | **636** |
+| `multi` verbatim, raw Devanagari | 34.8% | 24.6% | 94.5% | 1,556 | 545 | 671 |
+| `multi` verbatim, transliterated | 34.8% | 23.8% | **83.6%** | **1,129** | 850 | 681 |
+
+**It buys Sanskrit and completeness, and pays for them in English.** 251 fewer dropped words
+and the best Sanskrit figure Deepgram has produced (83.6%, against 89.0%) - but English decays
+from 21.1% to 23.8%, wrong words nearly double, and both WER and edit sites get worse. There is
+no Deepgram configuration that is good at both: `en-IN` for English, `multi` for verse, never
+one request for both. And 83.6% is still far behind flex and Sarvam.
+
+Note the scoring trap: the raw Devanagari scores 94.5% at Sanskrit purely because the scorer
+expects IAST. **A script mismatch reads as a recognition failure.** Anything that adopts
+`multi` needs a transliteration step before it is comparable to anything else here.
+
+**"Deepgram gets 100% of Bengali wrong" is a fact about `en-IN`, not about Deepgram.**
+
+The five Bengali song stretches were cut from the original audio (116.5 s) and sent twice.
+Scored against the 60 Bengali song words alone:
+
+| on the Bengali songs | recognisable | loosely recognisable |
+|---|---:|---:|
+| Deepgram `bn` (transliterated) | **31/60 (52%)** | 49/60 (82%) |
+| Deepgram `en-IN` | 2/60 (3%) | 22/60 (37%) |
+
+`bn` returns *janani jaṭhare chilāma*, *tomāra caraṇe*, *duḥkhera kathā*, *ami*, *bolibo* -
+exact reference lines. `en-IN` on the same audio **paraphrases into English** ("Now I have come
+to your lotus feet, oh lord"), which is why it scored 100% wrong: it was never transcribing
+Bengali, it was translating it away.
+
+So the router the survey proposed is real: **`en-IN` for the lecture, `bn` for the song spans.**
+
+Both the 83.6% and the 52% rest on transliteration tables hand-rolled for these two tests, and
+are **provisional until they are recomputed with `indic-nlp-library`** - see *Quality and
+safety* in `methodology-2026-09-23.md`, which also records why semantic metrics are rejected
+for this archive.
+
+Three caveats before anyone quotes the 52%. It is a bag-of-words fuzzy match, not the project's
+ordered scorer, so it is an upper bound and **not comparable to the 49.5% in the bake-off
+table**. It rests on 60 words in five spans. And the Bengali-to-Latin transliteration is a
+hand-rolled table written for this test. **This establishes that the capability exists, not
+where it ranks.**
+
+**What none of this changes:** Deepgram's best English WER is still 31.6%, last of every system
+measured. The routing result is an argument about the *songs*, which the error analysis already
+showed are 184 words and 7-8 stops - completeness, not labour.
+
+**Spent today:** about $1.02 of the $200 credit, five requests, `mip_opt_out=true` on all.
 
 ### 6. Public benchmarks have now mispredicted this corpus three times out of three
 
@@ -216,3 +340,7 @@ the likelier suspect.
 - **Whether flex's Sanskrit strength holds on other lectures**, or is particular to this
   recording's chanting.
 - **The corpus average length**, which every cost figure multiplies.
+- **Where Deepgram's `bn` model actually ranks on Bengali.** It is now known to work (52% of
+  the song words recognisable, against 3% under `en-IN`), but only on 60 words, with a
+  bag-of-words metric and a hand-rolled transliteration. It has never been put through the
+  project's own scorer. See *The two experiments the survey planned and nobody ran*.
