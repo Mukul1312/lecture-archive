@@ -29,6 +29,14 @@ the English word, for a reader to judge. The same word written twice is not two 
 `spiritual` written just outside the stop is still a window. The English words come from a
 public list (`read_english_words`) whose source, licence and hash each set of tables names.
 
+**The scorer's allowance, guarded too** (Mukul, 9 December 2026). The bake-off scorer accepts a
+romanisation a reader would recognise when the checked word carries diacritics, so `Rāma / ram`
+charges nothing and never reaches the rule. Where the word ElevenLabs wrote is an ordinary English
+word, the review figures charge it back, at every stop: one error each, listed as not recognised
+with the sort `romanisation` and held by the English word. A pair on the word list is not charged
+back, since a person accepted it. The bake-off scorer keeps the same allowance and is not changed:
+changing it is a separate decision, because it would move the bake-off's figures.
+
 Rule 7, "the rest" sent back to the reviewer, is decided by reading, not by this code; the
 tables take the list of those stops as an input (`scripts.eval_tables`).
 
@@ -52,7 +60,7 @@ from scripts.transcript_accuracy import skeleton as scorer_skeleton
 from scripts.verse_match import skeleton as verse_skeleton
 
 KINDS = ("spelling", "joined", "window", "listed")
-SORTS = ("spelling", "joined", "one-text", "different")
+SORTS = ("spelling", "joined", "one-text", "different", "romanisation")
 WORD_LIST_SCHEMA = "forgiven-words/1"
 ENGLISH_SCHEMA = "english-words/1"
 EDGE = 3                # words of each text's context, either side, a window may come from
@@ -284,9 +292,19 @@ class Forgiving:
     not_recognised: list[Piece]
 
     @property
+    def forgiven_errors(self) -> int:
+        return sum(piece.errors for piece in self.forgiven)
+
+    @property
+    def charged_back(self) -> int:
+        """Errors the scorer's allowance accepted for an English word, charged back."""
+        return sum(piece.errors for piece in self.not_recognised
+                   if piece.sort == "romanisation")
+
+    @property
     def errors(self) -> int:
         """What the figure charges."""
-        return self.errors_import - sum(piece.errors for piece in self.forgiven)
+        return self.errors_import - self.forgiven_errors + self.charged_back
 
 
 def describe(listed: list[dict] | None, label: str) -> str:
@@ -300,11 +318,12 @@ def describe(listed: list[dict] | None, label: str) -> str:
     return "; ".join(one(piece) for piece in listed or [])
 
 
-def _charged_blocks(reference: list[str], marks: list[bool],
-                    written: list[str]) -> list[tuple[list[str], list[str]]]:
+def _charged_blocks(reference: list[str], marks: list[bool], written: list[str]
+                    ) -> tuple[list[tuple[list[str], list[str]]], list[tuple[str, str]]]:
     """The import's charged blocks: each (checked tokens, ElevenLabs tokens) the scorer leaves
-    charged after its own romanisation rescue. A block charges the longer of the two."""
-    out = []
+    charged after its own romanisation rescue, and the (checked, ElevenLabs) pairs it rescued.
+    A block charges the longer of the two, so each rescued pair put back adds exactly one."""
+    out, accepted = [], []
     for tag, i1, i2, j1, j2 in SequenceMatcher(None, reference, written,
                                                autojunk=False).get_opcodes():
         if tag == "equal":
@@ -316,12 +335,13 @@ def _charged_blocks(reference: list[str], marks: list[bool],
             for j in range(j1, j2):
                 if j not in taken and recognisable(reference[i], written[j]):
                     taken.add(j)
+                    accepted.append((reference[i], written[j]))
                     break
         mine = [reference[i] for i in range(i1, i2) if i not in rescued]
         theirs = [written[j] for j in range(j1, j2) if j not in taken]
         if mine or theirs:
             out.append((mine, theirs))
-    return out
+    return out, accepted
 
 
 def _charge(left: list[list[int]]) -> int:
@@ -456,23 +476,30 @@ def forgive(settled: list[str], elevenlabs: list[str], *, contexts: dict, both_r
 
     `settled` and `elevenlabs` are the words the import counted; `contexts` maps `published`
     and `elevenlabs` to `context(version)` of the package's versions of the stop. Away from a
-    "both fine" stop only the word list forgives, and nothing is listed. A "both fine" stop is
-    refused without `english`: without its words the guard would hold nothing.
+    "both fine" stop only the word list forgives, and only a word charged back is listed. Every
+    stop is refused without `english`: without its words the guard would hold nothing, and an
+    English word the scorer accepts as a romanisation would go uncharged.
     """
-    if both_right and english is None:
-        raise ValueError("refused - a \"both fine\" stop needs the English word list: without "
-                         "it two English words could be forgiven as one")
+    if english is None:
+        raise ValueError("refused - every stop needs the English word list: without it two "
+                         "English words could be forgiven as one, and an English word the scorer "
+                         "accepts as a romanisation could not be charged back")
     reference, marks = tokens(settled)
     written = tokens(elevenlabs)[0]
     errors_import = version_errors(settled, elevenlabs)
-    blocks = _charged_blocks(reference, marks, written)
+    blocks, accepted = _charged_blocks(reference, marks, written)
     left = [[len(m), len(t)] for m, t in blocks]
     if _charge(left) != errors_import:
         raise ValueError(f"refused - the charged words of {' '.join(settled)!r} against "
                          f"{' '.join(elevenlabs)!r} add up to {_charge(left)}, and the import "
                          f"charges {errors_import}")
+    # The scorer's allowance, guarded: the word ElevenLabs wrote is an ordinary English word.
+    charged_back = [Piece(None, "romanisation", mine, theirs, 1, theirs)
+                    for mine, theirs in accepted
+                    if theirs != mine and theirs in english.words
+                    and not word_list.accepts(mine, theirs)]
     if not blocks or (not both_right and not word_list.entries):
-        return Forgiving(errors_import, [], [])
+        return Forgiving(errors_import, [], charged_back)
 
     pieces = _sort(blocks, contexts, both_right, word_list, english)
     # Each piece accounts for the fall in the stop's charge as it is taken out, the forgiven
@@ -494,4 +521,4 @@ def forgive(settled: list[str], elevenlabs: list[str], *, contexts: dict, both_r
     if _charge(left) != 0:
         raise ValueError(f"refused - {' '.join(settled)!r}: {_charge(left)} errors were given "
                          "to no piece")
-    return Forgiving(errors_import, forgiven, listed)
+    return Forgiving(errors_import, forgiven, listed + charged_back)

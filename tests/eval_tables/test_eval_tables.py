@@ -887,6 +887,37 @@ class ForgivenTests(TableTests):
         self.assertEqual(by_language["english"]["lecturer_held_errors"], 1)
         self.assertEqual(tables["manifest"]["held_errors"], 1)
 
+    def test_an_english_word_the_scorer_accepts_is_charged_back_and_counted(self):
+        # The scorer accepts `ram` as a romanisation of `Rāma`, so the import charges nothing;
+        # `ram` is an ordinary English word, so the review figures charge it back.
+        english = EnglishWords.of(TEST_ENGLISH.words | {"ram"}, source="the tables' tests")
+        # `Kṛṣṇa / Krishna` is accepted the same way and is no English word: it stays accepted.
+        plain = self.tables("plain", edit_package=respell_0012("Kṛṣṇa", ["Krishna"]),
+                            english=english)
+        self.assertEqual(self.stop(plain, "0012")["el_errors"], 0)
+        tables = self.tables("ram", edit_package=respell_0012("Rāma", ["ram"]), english=english)
+        row = self.stop(tables, "0012")
+        self.assertEqual((row["el_errors_import"], row["el_errors_forgiven"],
+                          row["el_errors_charged_back"], row["el_errors"]), (0, 0, 1, 1))
+        self.assertEqual(row["not_recognised"], [
+            {"sort": "romanisation", "settled": "rama", "elevenlabs": "ram", "errors": 1,
+             "held": "ram"}])
+        lecture, before = self.lecture(tables, "english"), self.lecture(plain, "english")
+        self.assertEqual((lecture["lecturer_el_charged_back"], lecture["lecturer_held_errors"],
+                          lecture["lecturer_el_errors"]),
+                         (1, 1, before["lecturer_el_errors"] + 1))
+        self.assertEqual(lecture["lecturer_el_errors_import"], before["lecturer_el_errors_import"])
+        by_language = {e["language"]: e for e in tables["languages"]["languages"]}
+        self.assertEqual(by_language["english"]["lecturer_el_charged_back"], 1)
+        self.assertEqual((tables["manifest"]["charged_back_errors"],
+                          tables["manifest"]["held_errors"]), (1, 1))
+        # At a stop sent back too: it forgives nothing, and the charge-back is no forgiving.
+        sent = self.tables("sent", edit_package=respell_0012("Rāma", ["ram"]), english=english,
+                           sent_back=self.sent_back(("v1", "0012", BOTH_FINE)))
+        row = self.stop(sent, "0012")
+        self.assertEqual((row["counts_in"], row["el_errors_charged_back"], row["el_errors"]),
+                         ("sent-back", 1, 1))
+
     def test_the_english_list_is_named_in_the_manifest(self):
         manifest = self.tables()["manifest"]
         self.assertEqual(manifest["inputs"]["english_words"], TEST_ENGLISH.manifest())
@@ -905,11 +936,13 @@ class ForgivenTests(TableTests):
     def test_away_from_a_both_fine_stop_nothing_is_forgiven_or_listed(self):
         row = self.stop(self.tables(), "0088")          # chose-version, `we'll` for `you'll`
         self.assertEqual((row["el_errors_import"], row["el_errors"], row["el_errors_forgiven"],
-                          row["forgiven"], row["not_recognised"]), (1, 1, 0, [], []))
+                          row["el_errors_charged_back"], row["forgiven"], row["not_recognised"]),
+                         (1, 1, 0, 0, [], []))
 
     def test_a_stop_with_nothing_settled_has_no_forgiving(self):
         row = self.stop(self.tables(), "0176")
-        for field in ("el_errors_import", "el_errors_forgiven", "forgiven", "not_recognised"):
+        for field in ("el_errors_import", "el_errors_forgiven", "el_errors_charged_back",
+                      "forgiven", "not_recognised"):
             self.assertIsNone(row[field], field)
 
     def test_the_word_list_forgives_at_any_stop_and_its_version_is_in_the_manifest(self):

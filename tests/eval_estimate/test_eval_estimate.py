@@ -37,11 +37,12 @@ def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
     words, and every word ElevenLabs wrote there is an error of the stop. `errors` is what the
     figure charges; `forgiven` and `not_recognised` are (kind or sort, errors) pairs, a third
     item naming the English word that held a piece, and the import's count is the charged errors
-    and the forgiven ones together (tables 0.4).
+    and the forgiven ones together, less any charged back (sort `romanisation`; tables 0.4).
     """
     settled = counts_in is not None
     heard = 0 if counts_in == "not-lecturer" else words
     taken_off = sum(n for _, n in forgiven)
+    charged_back = sum(n for sort, n, *_ in not_recognised if sort == "romanisation")
     return {"lecture": lecture, "stop": f"{serial:04d}", "kind": kind, "language": language,
             "counted_as": language, "start": 10.0 * serial, "end": 10.0 * serial + 5,
             "state": state if settled else ("open" if state == "answered" else state),
@@ -52,8 +53,9 @@ def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
             "settled": "x" if settled else None, "words_asked": heard if settled else words,
             "words_settled": heard if settled else None,
             "el_errors": errors if settled else None,
-            "el_errors_import": errors + taken_off if settled else None,
+            "el_errors_import": errors + taken_off - charged_back if settled else None,
             "el_errors_forgiven": taken_off if settled else None,
+            "el_errors_charged_back": charged_back if settled else None,
             "forgiven": [{"kind": kind, "settled": "a", "elevenlabs": "b", "errors": n}
                          for kind, n in forgiven] if settled else None,
             "not_recognised": [{"sort": sort, "settled": "a", "elevenlabs": "b", "errors": n,
@@ -103,6 +105,7 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
                 "lecturer_el_errors": total(lecturer, "el_errors"),
                 "lecturer_el_errors_import": total(lecturer, "el_errors_import"),
                 "lecturer_el_forgiven": total(lecturer, "el_errors_forgiven"),
+                "lecturer_el_charged_back": total(lecturer, "el_errors_charged_back"),
                 "sent_back_stops": len(sent), "sent_back_words": total(sent, "words_settled"),
                 "lecturer_words_owner_trial": total(
                     [row for row in lecturer if row["trial_answer"]], "words_settled"),
@@ -372,14 +375,31 @@ class Forgiven(unittest.TestCase):
         self.assertAlmostEqual(entry["figure"]["rate"], 121 / 2406)
         self.assertEqual(entry["forgiven"], {"stops": 3, "errors": 5, "spelling": 1,
                                              "joined": 2, "window": 1, "listed": 1})
-        self.assertEqual(entry["not_recognised"], {"stops": 1, "errors": 1, "held": 0})
+        self.assertEqual(entry["not_recognised"],
+                         {"stops": 1, "errors": 1, "held": 0, "charged_back": 0})
 
     def test_pairs_held_for_an_english_word_are_counted_among_the_not_recognised(self):
         stops = six_english() + [stop("lecture-1", 70, "english", 2, 2, answer="both-right",
                                       kind="word-disagreement",
                                       not_recognised=(("spelling", 1, "then"), ("one-text", 1)))]
         entry = language(run(stops), "english")
-        self.assertEqual(entry["not_recognised"], {"stops": 1, "errors": 2, "held": 1})
+        self.assertEqual(entry["not_recognised"],
+                         {"stops": 1, "errors": 2, "held": 1, "charged_back": 0})
+
+    def test_words_charged_back_are_charged_and_counted_among_the_not_recognised(self):
+        # The scorer accepted `ram` for `Rāma`; the English guard charges it back.
+        stops = six_english() + [stop("lecture-1", 71, "english", 2, 1, answer="chose-version",
+                                      not_recognised=(("romanisation", 1, "ram"),))]
+        entry = language(run(stops), "english")
+        self.assertAlmostEqual(entry["figure"]["rate"], 121 / 2402)
+        self.assertEqual(entry["not_recognised"],
+                         {"stops": 1, "errors": 1, "held": 1, "charged_back": 1})
+
+    def test_a_stop_whose_charged_back_errors_do_not_add_up_is_refused(self):
+        rows = self.stops()
+        rows[-1]["el_errors_charged_back"] = 1
+        with self.assertRaisesRegex(ValueError, "refused.*charged back"):
+            run(rows)
 
     def test_a_stop_sent_back_is_left_out_and_counted_beside_the_figure(self):
         stops = six_english() + [stop("lecture-1", 93, "english", 4, 2, counts_in="sent-back",

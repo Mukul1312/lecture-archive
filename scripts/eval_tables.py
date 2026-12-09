@@ -34,7 +34,8 @@ rest on.
 
 **What the figure forgives** (tables 0.4; Mukul, 9 December 2026, the plan's section 2l, rules 1
 to 7; `scripts.eval_forgiven`). `el_errors_import` is the import's count. `el_errors` is what the
-figure charges: the import's count less `el_errors_forgiven`. `forgiven` lists each forgiven
+figure charges: the import's count less `el_errors_forgiven`, plus `el_errors_charged_back` (the
+English guard, below). `forgiven` lists each forgiven
 piece with its `kind` (`spelling`, `joined`, `window`, `listed`), both spellings (`settled`,
 `elevenlabs`) and the errors it took off; `not_recognised` lists, at a "both fine" stop, each
 difference the rule does not recognise, charged, with its `sort`, for a person to read. Spelling,
@@ -46,8 +47,13 @@ kind beside the figure (`lecturer_el_forgiven_*`).
 **The English guard** (step B, 9 December 2026). Where the rule would take two different spellings
 for one word and either side holds an ordinary English word (`inputs.english_words`, a public
 list named by source, licence and hash), the pair stays charged: it is listed as not recognised
-with `held` naming the English word, and the lecture rows count it (`lecturer_held_*`). Tables
-for "both fine" stops are refused without the list.
+with `held` naming the English word, and the lecture rows count it (`lecturer_held_*`). The same
+guard covers the bake-off scorer's allowance, at every stop: where the import accepts a
+romanisation of a word written with diacritics and the word ElevenLabs wrote is an ordinary English
+word (`Rāma / ram`), it is charged back, one error each, listed as not recognised with the sort
+`romanisation` and held by the English word (`el_errors_charged_back`, `lecturer_el_charged_back`,
+the manifest's `charged_back_errors`; Mukul, 9 December 2026). The scorer is not changed, so no
+bake-off figure moves. Tables are refused without the list.
 
 **One definition of an error.** `el_errors_import` is the import's count: wrong, missing and extra
 words with a romanisation a reader accepts forgiven. `el_errors_strict` is the scorer's count with
@@ -357,7 +363,8 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
                       else (None, own))
 
     counts = dict.fromkeys(("words_settled", "el_errors", "el_errors_import",
-                            "el_errors_forgiven", "forgiven", "not_recognised",
+                            "el_errors_forgiven", "el_errors_charged_back", "forgiven",
+                            "not_recognised",
                             "el_errors_strict", "el_wrong", "el_missing", "el_extra",
                             "letters_settled", "el_letter_errors", "pub_errors"))
     # Only an applied answer can move a stop to another language, as in the import.
@@ -385,7 +392,8 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
                                 both_right=kind == "both-right" and not kept,
                                 word_list=EMPTY if kept else word_list, english=english)
             counts["el_errors"] = forgiving.errors
-            counts["el_errors_forgiven"] = counts["el_errors_import"] - forgiving.errors
+            counts["el_errors_forgiven"] = forgiving.forgiven_errors
+            counts["el_errors_charged_back"] = forgiving.charged_back
             counts["forgiven"] = [piece.as_row() for piece in forgiving.forgiven]
             counts["not_recognised"] = [piece.as_row() for piece in forgiving.not_recognised]
             tally = score(reference, marks, written)
@@ -584,6 +592,7 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
             "lecturer_el_errors_import": total(lecturer, "el_errors_import"),
             "lecturer_el_forgiven": total(lecturer, "el_errors_forgiven"),
             **{f"lecturer_el_forgiven_{kind}": forgiven(kind) for kind in KINDS},
+            "lecturer_el_charged_back": total(lecturer, "el_errors_charged_back"),
             "lecturer_not_recognised_stops": sum(1 for errors in unrecognised if errors),
             "lecturer_not_recognised_errors": sum(unrecognised),
             "lecturer_held_stops": sum(1 for errors in held if errors),
@@ -615,7 +624,7 @@ LANGUAGE_SUMS = ("stops_total", "stops_done", "stops_missing_language", "words_t
                  "neighbouring_clip_stops", "lecturer_stops", "lecturer_words",
                  "lecturer_el_words", "lecturer_el_errors", "lecturer_el_errors_import",
                  "lecturer_el_forgiven", *(f"lecturer_el_forgiven_{kind}" for kind in KINDS),
-                 "lecturer_not_recognised_stops", "lecturer_not_recognised_errors",
+                 "lecturer_el_charged_back", "lecturer_not_recognised_stops", "lecturer_not_recognised_errors",
                  "lecturer_held_stops", "lecturer_held_errors", "lecturer_el_wrong",
                  "lecturer_el_missing", "lecturer_el_extra", "lecturer_words_owner_trial",
                  "lecturer_el_errors_owner_trial")
@@ -783,7 +792,10 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
                   "english_guard": "step B, 9 December 2026: a pair the rule would take for one "
                                    "word stays charged, marked held, when either side holds an "
                                    "ordinary English word (inputs.english_words); the same word "
-                                   "written twice is not held"},
+                                   "written twice is not held; and at every stop, a romanisation "
+                                   "the scorer's allowance accepts is charged back when the word "
+                                   "ElevenLabs wrote is an ordinary English word (sort "
+                                   "romanisation); the bake-off scorer is not changed"},
         "inputs": inputs,
         "code": {"revision": revision, "dirty": dirty,
                  "files": {name: code_sha256(REPO / name) for name in CODE_FILES}},
@@ -800,6 +812,7 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
                                      for piece in row["not_recognised"] or []),
         "held_errors": sum(piece["errors"] for row in stops
                            for piece in row["not_recognised"] or [] if piece["held"]),
+        "charged_back_errors": sum(row["el_errors_charged_back"] or 0 for row in stops),
         "listening": {how: sum(1 for row in stops if row["listening"] == how)
                       for how in ("own-clip", "neighbouring-clip", "not-played")},
         "confidence": {key: found[key] for key in ("stops_with_elevenlabs_words",
@@ -913,8 +926,9 @@ def main(argv: list[str] | None = None) -> int:
           + f"; not recognised and charged {manifest['not_recognised_errors']}; word list "
             f"version {words['version']} ({words['entries']} entries)")
     english = manifest["inputs"]["english_words"]
-    print(f"held for an English word: {manifest['held_errors']} errors, charged; English list "
-          f"{english['file']} ({english['words']:,} words, {english['source']})")
+    print(f"held for an English word: {manifest['held_errors']} errors, charged, of them "
+          f"{manifest['charged_back_errors']} charged back from the scorer's allowance; English "
+          f"list {english['file']} ({english['words']:,} words, {english['source']})")
     lectures = {row["lecture"]: row["complete"] for row in tables["lectures"]}
     print(f"lectures complete (rule D1): {sum(lectures.values())} of {len(lectures)}; stops "
           f"labelled unknown answered without a language: "

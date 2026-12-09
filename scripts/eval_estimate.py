@@ -279,7 +279,8 @@ def check_asked_whole(lecture: str, stops: list[dict]) -> None:
 
 # Per lecture and language: what the stop rows must add up to in `lectures.jsonl`.
 ADDS_UP = ("stops_total", "words_heard", "lecturer_el_words", "lecturer_el_errors",
-           "lecturer_el_errors_import", "lecturer_el_forgiven", "not_lecturer_stops",
+           "lecturer_el_errors_import", "lecturer_el_forgiven", "lecturer_el_charged_back",
+           "not_lecturer_stops",
            "timing_in_doubt_stops", "timing_in_doubt_words", "sent_back_stops",
            "sent_back_words")
 
@@ -302,17 +303,23 @@ def check_adds_up(stops: list[dict], lectures: list[dict]) -> None:
             tally["sent_back_words"] += row["words_settled"]
         if settled and row["el_errors"] is not None:
             forgiven = sum(piece["errors"] for piece in row["forgiven"])
-            if (row["el_errors_import"] - row["el_errors_forgiven"] != row["el_errors"]
-                    or forgiven != row["el_errors_forgiven"]):
+            back = sum(piece["errors"] for piece in row["not_recognised"]
+                       if piece["sort"] == "romanisation")
+            if (row["el_errors_import"] - row["el_errors_forgiven"]
+                    + row["el_errors_charged_back"] != row["el_errors"]
+                    or forgiven != row["el_errors_forgiven"]
+                    or back != row["el_errors_charged_back"]):
                 raise ValueError(f"refused - {row['lecture']} stop {row['stop']}: the import's "
                                  f"{row['el_errors_import']} errors less the "
-                                 f"{row['el_errors_forgiven']} forgiven (pieces: {forgiven}) "
-                                 f"are not the {row['el_errors']} charged")
+                                 f"{row['el_errors_forgiven']} forgiven (pieces: {forgiven}), "
+                                 f"plus the {row['el_errors_charged_back']} charged back "
+                                 f"(pieces: {back}), are not the {row['el_errors']} charged")
         if settled and row["counts_in"] == "lecturer" and row["el_errors"] is not None:
             tally["lecturer_el_words"] += row["words_settled"]
             tally["lecturer_el_errors"] += row["el_errors"]
             tally["lecturer_el_errors_import"] += row["el_errors_import"]
             tally["lecturer_el_forgiven"] += row["el_errors_forgiven"]
+            tally["lecturer_el_charged_back"] += row["el_errors_charged_back"]
     theirs = {(row["lecture"], row["language"]): row for row in lectures}
     for key in sorted(set(mine) - set(theirs)):
         raise ValueError(f"refused - {key[0]}: the stop table has {key[1]} stops and the "
@@ -449,7 +456,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
         unheard = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
         back = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
         forgiven = dict.fromkeys(("stops", "errors", *FORGIVEN_KINDS), 0)
-        unrecognised = {"stops": 0, "errors": 0, "held": 0}
+        unrecognised = {"stops": 0, "errors": 0, "held": 0, "charged_back": 0}
         nothing = {"stops": 0, "unanswered": 0, "answered_without_text": 0}
         for row in rows:
             mine = [stop for stop in by_lecture.get(row["lecture"], [])
@@ -501,6 +508,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                     unrecognised["errors"] += left
                     unrecognised["held"] += sum(piece["errors"] for piece in stop["not_recognised"]
                                                 if piece["held"])
+                    unrecognised["charged_back"] += stop["el_errors_charged_back"]
                     if stop["answer"] == "both-right":
                         accepted += stop["el_errors"]
                         both["stops"] += 1
@@ -594,8 +602,12 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                         "the figure, by kind: spelling, joined, window, listed. Not charged.",
             "not_recognised": "Differences at 'both fine' stops the rule does not recognise: "
                               "charged, and listed on each stop for a person to read. held is "
-                              "the part the rule would forgive but for an ordinary English word "
-                              "on one side (the English guard).",
+                              "the part held for an ordinary English word (the English guard): "
+                              "what the rule would forgive but for it, and charged_back, where "
+                              "the bake-off scorer's allowance accepted an ordinary English word "
+                              "as a romanisation of a word written with diacritics. charged_back "
+                              "is charged at every stop and is not in the import's count; the "
+                              "bake-off scorer is not changed.",
             "answered_both_are_right": "At a stop answered \"both are right\" the import settles "
                                        "the published words, so ElevenLabs's own wording there "
                                        "is counted as an error although the reviewer accepted "

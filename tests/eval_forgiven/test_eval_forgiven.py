@@ -94,6 +94,17 @@ def run(reading: dict, word_list=EMPTY, english=None):
                    both_right=True, word_list=word_list, english=english or GUARD_OFF)
 
 
+def word_list_of(*entries: tuple[str, ...]):
+    """A word list of `entries`, each accepted by a role, written and read back."""
+    path = Path(tempfile.mkdtemp()) / "forgiven-words.json"
+    path.write_text(json.dumps({"schema": "forgiven-words/1", "version": 1, "removed": [],
+                                "entries": [{"spellings": list(spellings),
+                                             "accepted_by": "supervisor",
+                                             "accepted_on": "2026-12-09", "evidence": "a test"}
+                                            for spellings in entries]}), encoding="utf-8")
+    return read_word_list(path)
+
+
 def read_safe(reading: dict) -> dict[str, int]:
     """What the reading forgives under rules 2 and 6, by kind."""
     out = Counter()
@@ -279,14 +290,84 @@ class TheGuardTests(unittest.TestCase):
         self.assertIsNone(plain["held"])
         self.assertNotIn("held", self.pair("cetana", "chetana").forgiven[0].as_row())
 
-    def test_a_both_fine_stop_without_an_english_list_is_refused(self):
+    def test_a_stop_without_an_english_list_is_refused(self):
+        # At every stop now: the guard also charges back what the scorer's allowance accepts
+        # (`TheScorersAllowanceTests`), so no stop can be counted without the list.
         contexts = {"published": context({}), "elevenlabs": context({})}
-        with self.assertRaisesRegex(ValueError, "English"):
-            forgive(["cetana"], ["chetana"], contexts=contexts, both_right=True,
-                    word_list=EMPTY, english=None)
-        # Away from a "both fine" stop the guard has nothing to hold.
-        forgive(["cetana"], ["chetana"], contexts=contexts, both_right=False, word_list=EMPTY,
-                english=None)
+        for both_right in (True, False):
+            with self.assertRaisesRegex(ValueError, "English"):
+                forgive(["cetana"], ["chetana"], contexts=contexts, both_right=both_right,
+                        word_list=EMPTY, english=None)
+
+
+class TheScorersAllowanceTests(unittest.TestCase):
+    """The bake-off scorer accepts a romanisation a reader would recognise when the checked word
+    carries diacritics, so `Rāma / ram` charges nothing and never reaches the rule. Where the word
+    ElevenLabs wrote is an ordinary English word, the review figures charge it back, at every
+    stop, listed as not recognised with the sort `romanisation` and held by the English word
+    (Mukul, 9 December 2026). The scorer itself is not changed, so no bake-off figure moves."""
+
+    ROMANISED = EnglishWords.of({"ram", "gun", "three", "ray", "man", "sat", "may"},
+                                source="the allowance's tests")
+    QUIET = {"before": ["bhagavan", "prabhu"], "after": ["krishna", "prabhu", "bhagavan"]}
+
+    def stop(self, settled: list[str], elevenlabs: list[str], *, both_right=False,
+             word_list=EMPTY, english=None):
+        contexts = {"published": context(self.QUIET), "elevenlabs": context(self.QUIET)}
+        return forgive(settled, elevenlabs, contexts=contexts, both_right=both_right,
+                       word_list=word_list, english=english or self.ROMANISED)
+
+    def test_an_english_word_the_scorer_accepts_is_charged_back_at_every_stop(self):
+        for both_right in (False, True):
+            with self.subTest(both_right=both_right):
+                result = self.stop(["Rāma"], ["ram"], both_right=both_right)
+                self.assertEqual(result.errors_import, 0)
+                self.assertEqual((result.errors, result.charged_back), (1, 1))
+                self.assertEqual(result.forgiven, [])
+                self.assertEqual([p.as_row() for p in result.not_recognised],
+                                 [{"sort": "romanisation", "settled": "rama", "elevenlabs": "ram",
+                                   "errors": 1, "held": "ram"}])
+
+    def test_each_word_charged_back_is_one_error(self):
+        result = self.stop(["Rāma", "guṇa"], ["ram", "gun"])
+        self.assertEqual((result.errors_import, result.errors, result.charged_back), (0, 2, 2))
+        self.assertEqual([(p.settled, p.elevenlabs, p.held) for p in result.not_recognised],
+                         [("rama", "ram", "ram"), ("guna", "gun", "gun")])
+        # A word split by a hyphen is two tokens; only the English one is charged back.
+        result = self.stop(["tri-tāpa"], ["three", "tapa"])
+        self.assertEqual((result.errors, result.charged_back), (1, 1))
+        self.assertEqual(result.not_recognised[0].held, "three")
+
+    def test_a_romanisation_that_is_no_english_word_stays_accepted(self):
+        result = self.stop(["Rāma", "Kṛṣṇa"], ["ram", "Krishna"])
+        self.assertEqual((result.errors_import, result.errors, result.charged_back), (0, 1, 1))
+        self.assertEqual([p.settled for p in result.not_recognised], ["rama"])
+        self.assertEqual(self.stop(["Kṛṣṇa"], ["Krishna"]).errors, 0)
+
+    def test_the_rule_forgives_beside_a_word_charged_back(self):
+        # The import charges `cetana / chetana` 1, the rule forgives it, and `Rāma / ram` is
+        # charged back: what the figure charges is the import's count, less what was forgiven,
+        # plus what was charged back.
+        result = self.stop(["Rāma", "cetana"], ["ram", "chetana"], both_right=True)
+        self.assertEqual(result.errors_import, 1)
+        self.assertEqual([(p.kind, p.errors) for p in result.forgiven], [("spelling", 1)])
+        self.assertEqual((result.charged_back, result.errors), (1, 1))
+        self.assertEqual([p.sort for p in result.not_recognised], ["romanisation"])
+
+    def test_a_pair_on_the_word_list_is_not_charged_back(self):
+        # A person accepted it as one word (rule 5), and the list forgives at every stop.
+        listed = word_list_of(("rāma", "ram"))
+        result = self.stop(["Rāma"], ["ram"], word_list=listed)
+        self.assertEqual((result.errors, result.charged_back, result.not_recognised), (0, 0, []))
+
+    def test_the_real_list_holds_the_english_words_the_scorer_accepted(self):
+        # The import's count over the 7 December export accepts these for a word with
+        # diacritics: rajo-guṇa / gun twice, tri-tāpas / three, Rāya / ray, māna / man and
+        # Rāma / ram in Sanskrit, and śata / sat in Odia (plan 2s).
+        english = read_english_words(REAL)
+        for word in ("gun", "three", "ray", "man", "ram", "sat"):
+            self.assertIn(word, english.words, word)
+        self.assertEqual(self.stop(["māna"], ["man"], english=english).charged_back, 1)
 
 
 class TheEnglishListTests(unittest.TestCase):
@@ -366,6 +447,15 @@ HELD_IN_READINGS = {
 }
 
 
+# What the scorer's allowance accepted at the read stops for an ordinary English word, charged
+# back by the guard (`TheScorersAllowanceTests`). The third is a stop of the rest, sent back.
+CHARGED_BACK_IN_READINGS = {
+    "bg-3-37-the-duty-of-a-hu#0229": [("romanisation", "guna", "gun", 1, "gun")],
+    "bg-3-37-the-duty-of-a-hu#0320": [("romanisation", "tri", "three", 1, "three")],
+    "cc-adi-lila-9-46-a-true-#0216": [("romanisation", "bajars", "bazaars", 1, "bazaars")],
+}
+
+
 class TheRealEnglishListTests(unittest.TestCase):
     """The list the tables read: SCOWL 2020.12.07 at size 35, the smallest of 35, 50 and 60 that
     holds every English word above (plan 2s)."""
@@ -410,20 +500,28 @@ class TheGuardOnTheReadingsTests(unittest.TestCase):
         cls.off = {r["id"]: run(r) for r in cls.readings}
         cls.on = {r["id"]: run(r, english=english) for r in cls.readings}
 
+    def held(self, charged_back: bool) -> dict:
+        found = {rid: [(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
+                       for p in result.not_recognised
+                       if p.held and (p.sort == "romanisation") == charged_back]
+                 for rid, result in self.on.items()}
+        return {rid: pieces for rid, pieces in found.items() if pieces}
+
     def test_what_the_english_list_holds_on_the_read_stops(self):
-        held = {rid: [(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
-                      for p in result.not_recognised if p.held]
-                for rid, result in self.on.items()}
-        self.assertEqual({rid: pieces for rid, pieces in held.items() if pieces},
-                         HELD_IN_READINGS)
+        self.assertEqual(self.held(charged_back=False), HELD_IN_READINGS)
+
+    def test_what_the_english_list_charges_back_on_the_read_stops(self):
+        self.assertEqual(self.held(charged_back=True), CHARGED_BACK_IN_READINGS)
 
     def test_the_guard_only_moves_forgiven_errors_to_held_ones(self):
         for reading in self.readings:
             off, on = self.off[reading["id"]], self.on[reading["id"]]
             self.assertEqual(on.errors_import, off.errors_import)
             lost = sum(p.errors for p in off.forgiven) - sum(p.errors for p in on.forgiven)
-            self.assertEqual(lost, sum(p.errors for p in on.not_recognised if p.held),
-                             reading["id"])
+            self.assertEqual(lost, sum(p.errors for p in on.not_recognised
+                                       if p.held and p.sort != "romanisation"), reading["id"])
+            # What the figure charges grows by what was held and what was charged back.
+            self.assertEqual(on.errors - off.errors, lost + on.charged_back, reading["id"])
 
 
 class TheReadingsTests(unittest.TestCase):
