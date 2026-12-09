@@ -168,9 +168,9 @@ class EnglishWords:
 
     def holds(self, text: str) -> str | None:
         """The ordinary English word a side holds, or None: its words written together, or
-        hyphenated, or the longest of its words that is English (`a part` holds `apart`)."""
+        the longest of its words that is English (`a part` holds `apart`)."""
         parts = text.lower().split()
-        whole = ["".join(parts), "-".join(parts)] if len(parts) > 1 else []
+        whole = ["".join(parts)] if len(parts) > 1 else []
         for candidate in whole + sorted(parts, key=len, reverse=True):
             if candidate in self.words:
                 return candidate
@@ -209,8 +209,11 @@ def read_english_words(path: Path) -> EnglishWords:
     if digest != record["sha256"]:
         raise ValueError(f"refused - {record['file']} has sha256 {digest}, and {path} records "
                          f"{record['sha256']}: the list changed since it was recorded")
-    words = frozenset(line.strip().lower() for line in data.decode("utf-8").splitlines()
-                      if line.strip())
+    # Each entry folded as the scorer folds a word (`attaché` is `attache`); an entry that folds
+    # into two words (`abbey's`) can never be one token of a pair, so it holds nothing.
+    folded = (tokens([line.strip()])[0] for line in data.decode("utf-8").splitlines()
+              if line.strip())
+    words = frozenset(parts[0] for parts in folded if len(parts) == 1)
     if not words:
         raise ValueError(f"refused - {record['file']} holds no words")
     return EnglishWords(file=record["file"], source=record["source"], licence=record["licence"],
@@ -329,7 +332,11 @@ def _sort(blocks, contexts: dict, both_right: bool, word_list: WordList,
           english: EnglishWords | None) -> list[tuple]:
     """The cheapest sorting of a stop's charged words into pieces, over the whole stop: the
     scorer may split one difference across two blocks. Each piece is (kind, sort, settled
-    words, ElevenLabs words, the English word that held it or None)."""
+    words, ElevenLabs words, the English word that held it or None).
+
+    A held piece costs what it would cost forgiven, so the English guard changes no sorting:
+    the held pieces are exactly those the rule would forgive, now charged. Were it costed as
+    not recognised, a looser join nobody would forgive could swallow it and lose its mark."""
     mine = [(word, b) for b, (words, _) in enumerate(blocks) for word in words]
     theirs = [(word, b) for b, (_, words) in enumerate(blocks) for word in words]
     side = {"settled": contexts["published"], "elevenlabs": contexts["elevenlabs"]}
@@ -349,9 +356,9 @@ def _sort(blocks, contexts: dict, both_right: bool, word_list: WordList,
                     held = held or blocker
         return False, held
 
-    def unpaired(word: str, own: str) -> tuple[str | None, str | None, str | None]:
+    def unpaired(word: str, own: str) -> tuple[str | None, str | None, str | None, float]:
         if not both_right:
-            return None, "one-text", None
+            return None, "one-text", None, _COST[("not-recognised", "one-text")]
         other = "elevenlabs" if own == "settled" else "settled"
         edge = lambda name: side[name]["before"] + side[name]["after"]
         there, held_there, held = 0, 0, None
@@ -379,10 +386,10 @@ def _sort(blocks, contexts: dict, both_right: bool, word_list: WordList,
                     and not _near(word, before[-1]):
                 found(before[-1])
         if there > here:
-            return "window", None, None
+            return "window", None, None, _COST["window"]
         if there + held_there > here:   # a window but for the English word
-            return None, "one-text", held
-        return None, "one-text", None
+            return None, "one-text", held, _COST["window"]
+        return None, "one-text", None, _COST[("not-recognised", "one-text")]
 
     def pair(a: str, b: str, one_to_one: bool) -> tuple | None:
         if word_list.accepts(a, b):
@@ -396,14 +403,13 @@ def _sort(blocks, contexts: dict, both_right: bool, word_list: WordList,
             if blocker is None:
                 return kind, None, _COST[kind], None
             # Held for the English word: charged, and listed as what a reader would judge.
-            return (None, kind, _COST[("not-recognised", "spelling")] if one_to_one else None,
-                    blocker)
+            return None, kind, _COST[kind], blocker
         if one_to_one:
             joined, held = edge_joined(a, b)
             if joined:
                 return "joined", None, _COST["joined"], None
             if held:
-                return None, "joined", _COST[("not-recognised", "spelling")], held
+                return None, "joined", _COST["joined"], held
             sort = "spelling" if _looks_alike(a, b) else "different"
             return None, sort, _COST[("not-recognised", sort)], None
         if _looks_alike(a.replace(" ", ""), b.replace(" ", "")):
@@ -419,12 +425,11 @@ def _sort(blocks, contexts: dict, both_right: bool, word_list: WordList,
             if (i + step[0] > len(mine)) or (j + step[1] > len(theirs)):
                 continue
             word = mine[i][0] if own == "settled" else theirs[j][0]
-            kind, sort, held = unpaired(word, own)
+            kind, sort, held, price = unpaired(word, own)
             cost, rest = best(i + step[0], j + step[1])
             piece = (kind, sort, (mine[i],) if own == "settled" else (),
                      (theirs[j],) if own == "elevenlabs" else (), held)
-            options.append((cost + (_COST["window"] if kind else
-                                    _COST[("not-recognised", "one-text")]), (piece,) + rest))
+            options.append((cost + price, (piece,) + rest))
         for a in range(1, LONGEST_JOIN + 1):
             for b in range(1, LONGEST_JOIN + 1):
                 if i + a > len(mine) or j + b > len(theirs):

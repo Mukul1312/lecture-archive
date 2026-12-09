@@ -3,3 +3,7 @@
 # break every hash without changing a word.
 contracts/**/*.json text eol=lf
 contracts/**/*.jsonl text eol=lf
+# The review figures read data/review/ by hash too (the word list's version and sha256 go in each
+# set of tables, and the English word list is refused if its words.txt no longer matches the
+# sha256 its source.json records), so these files keep LF on checkout as well.
+data/review/** text eol=lf

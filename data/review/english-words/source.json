@@ -1,0 +1,23 @@
+{
+ "schema": "english-words/1",
+ "about": "Ordinary English words for the English guard of the review figures (scripts.eval_forgiven, plan of 29 November 2026, section 2s): a pair the \"both are right\" rules would take for one word stays charged, marked held, when either side holds one of these words. Taken from SCOWL, unchanged but for the selection and the encoding. The bake-off scorer does not read it.",
+ "file": "words.txt",
+ "sha256": "c25a127a58b5556e96d6c3ef9dfc3af33b4e5a874112ad2540276c5e50b1a639",
+ "entries": 50995,
+ "source": "SCOWL 2020.12.07 by Kevin Atkinson, https://sourceforge.net/projects/wordlist/files/SCOWL/2020.12.07/scowl-2020.12.07.zip",
+ "archive": {
+  "file": "scowl-2020.12.07.zip",
+  "bytes": 2704926,
+  "sha256": "dc3435e1cb56f3394aea91b5d2ab5d10d80c98bc7dd88c3fccb7348f6ab913a0",
+  "downloaded_on": "2026-12-09"
+ },
+ "selection": "size 35: final/english-words, final/american-words and final/british-words at levels 10, 20 and 35, the words sub-category only; nothing from upper, proper-names, abbreviations, contractions, variant_* or australian. 35 is the smallest of the sizes measured (35, 50, 60) that holds every English word in the guard's tests.",
+ "recipe": "Each file decoded as ISO-8859-1, one entry per line, trimmed; the union sorted by code point and written as UTF-8 with LF line ends. The reader folds each entry as the scorer folds a word (attaché is attache) and leaves out an entry that folds into two words (possessives such as abbey's).",
+ "licence": "SCOWL's licence and the notices of its sources (Moby Words II, Brian Kelk's UK English word list, 12Dicts, WordNet 1.6, ENABLE, UKACD, VarCon, Ispell), kept whole in COPYRIGHT: use, copying and redistribution are permitted provided the notices appear on all copies.",
+ "notice": "COPYRIGHT",
+ "notice_from": {
+  "member": "Copyright",
+  "sha256": "7963ec032fe3957e940b35cb1d6c522c11bf954b6c22a15f16b437b5d72a1e7e",
+  "changed": "line ends only, CRLF to LF"
+ }
+}

@@ -77,7 +77,8 @@ ENGLISH = EnglishWords.of(
     ({word for pairs in (SPELLING_HELD, JOINED_HELD, WINDOW_HELD) for pair in pairs
       for side in pair for word in side.lower().split()}
      | {"apart", "maybe", "everyday", "anyway", "into", "onto", "awhile", "spiritual", "some",
-        "somebody", "where", "somewhere"}) - {"maya", "veda", "sena", "sanga"},
+        "somebody", "where", "somewhere", "mad", "man", "madman"})
+    - {"maya", "veda", "sena", "sanga"},
     source="the guard's tests")
 
 
@@ -244,6 +245,17 @@ class TheGuardTests(unittest.TestCase):
                        word_list=EMPTY, english=ENGLISH)
         self.assertHeld(held, "joined")
 
+    def test_the_guard_changes_no_sorting_so_a_held_pair_keeps_its_mark(self):
+        # Cc. Adi 4.256-258 #0204. The rule forgives `mad man / madman` and charges `activities /
+        # activity`. Held, the pair must still be found as held, not swallowed by a looser join
+        # of all five words that nobody would forgive.
+        result = self.pair("mad man's activities", "madman's activity")
+        self.assertEqual(result.forgiven, [])
+        self.assertEqual([(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
+                          for p in result.not_recognised],
+                         [("joined", "mad man", "madman", 2, "madman"),
+                          ("different", "activities", "activity", 1, None)])
+
     def test_the_same_word_written_just_outside_the_stop_is_still_a_window(self):
         result = self.window("spiritual", "spiritual")
         self.assertEqual([(p.kind, p.settled, p.errors) for p in result.forgiven],
@@ -302,10 +314,17 @@ class TheEnglishListTests(unittest.TestCase):
                          hashlib.sha256("then\nthan\nmaybe\n".encode()).hexdigest())
 
     def test_a_side_holds_an_english_word_or_its_words_written_together(self):
-        listed = read_english_words(self.write("may\nmaybe\nbona-fide\n"))
+        listed = read_english_words(self.write("may\nmaybe\nbonafide\n"))
         self.assertEqual(listed.holds("may be"), "maybe")
-        self.assertEqual(listed.holds("bona fide"), "bona-fide")
+        self.assertEqual(listed.holds("bona fide"), "bonafide")
         self.assertEqual(listed.holds("tamo guna"), None)
+
+    def test_each_entry_is_folded_as_the_scorer_folds_a_word(self):
+        # SCOWL writes `attaché` and possessives; the scorer reads `attache` and never gives one
+        # token for `abbey's`, so that entry can hold nothing and is left out.
+        listed = read_english_words(self.write("attaché\nabbey's\nthen\n"))
+        self.assertEqual(listed.words, frozenset({"attache", "then"}))
+        self.assertEqual(listed.manifest()["words"], 2)
 
     def test_a_list_that_changed_since_it_was_recorded_is_refused(self):
         path = self.write("then\nthan\n")
@@ -321,6 +340,90 @@ class TheEnglishListTests(unittest.TestCase):
     def test_an_empty_list_is_refused(self):
         with self.assertRaisesRegex(ValueError, "no words"):
             read_english_words(self.write(""))
+
+
+REAL = REPO / "data/review/english-words/source.json"
+
+# What the real English list holds on the read stops: {stop id: [(sort, settled, ElevenLabs,
+# errors, English word)]}. Each was forgiven with the guard off. #0204 is in the rest.
+HELD_IN_READINGS = {
+    "arrival-address-from-usa#0143": [("spelling", "jaya", "jay", 1, "jay")],
+    "bg-3-37-the-duty-of-a-hu#0465": [("joined", "girl friend", "girlfriend", 2, "girlfriend")],
+    "bg-3-37-the-duty-of-a-hu#0488": [("joined", "moho yam", "mohayam", 2, "yam")],
+    "bg-3-37-the-duty-of-a-hu#0506": [("one-text", "rama", "", 1, "ram")],
+    "cc-adi-lila-3-19-21-gopi#0712": [("spelling", "ta", "to", 1, "to")],
+    "cc-adi-lila-4-231-233-un#0007": [("joined", "post graduate", "postgraduate", 2,
+                                       "postgraduate")],
+    "cc-adi-lila-4-256-258-kr#0167": [("joined", "mad man", "madman", 2, "madman")],
+    "cc-adi-lila-4-256-258-kr#0204": [("joined", "mad man", "madman", 2, "madman")],
+    "cc-adi-lila-4-256-258-kr#0228": [("joined", "mad man", "madman", 2, "madman")],
+    "cc-adi-lila-7-114-why-lo#0215": [("joined", "haya", "ha i", 2, "ha")],
+    "cc-adi-lila-7-114-why-lo#0239": [("joined", "upto", "up to", 2, "up")],
+    "cc-adi-lila-9-46-a-true-#0196": [("spelling", "labe", "lobe", 1, "lobe")],
+    "cc-adi-lila-9-46-a-true-#0199": [("spelling", "dibe", "dive", 1, "dive")],
+    "cc-adi-lila-9-46-a-true-#0224": [("joined", "any more", "anymore", 2, "more")],
+    "cc-adi-lila-9-46-a-true-#0559": [("joined", "ho bo", "habo", 2, "hobo")],
+}
+
+
+class TheRealEnglishListTests(unittest.TestCase):
+    """The list the tables read: SCOWL 2020.12.07 at size 35, the smallest of 35, 50 and 60 that
+    holds every English word above (plan 2s)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.english = read_english_words(REAL)
+
+    def test_it_holds_every_english_word_of_the_guard_s_tests(self):
+        self.assertEqual(sorted(ENGLISH.words - self.english.words), [])
+        for settled, elevenlabs in SPELLING_HELD + JOINED_HELD + WINDOW_HELD:
+            self.assertIsNotNone(self.english.guard(settled.lower(), elevenlabs.lower()),
+                                 (settled, elevenlabs))
+
+    def test_which_indic_words_it_holds(self):
+        # Mukul asked which: of those named, size 35 holds guru, yoga and jay; karma, mantra,
+        # dharma and swami come in at size 50.
+        for word in ("guna", "maya", "karma", "raja", "rama", "katha", "veda", "sena", "sanga",
+                     "cetana", "chetana", "tamo", "tamagun", "prema", "mantra", "dharma"):
+            self.assertNotIn(word, self.english.words, word)
+        for word in ("guru", "yoga", "jay"):
+            self.assertIn(word, self.english.words, word)
+        for settled, elevenlabs in (("cetana", "chetana"), ("tamo guna", "tamagun")):
+            self.assertIsNone(self.english.guard(settled, elevenlabs))
+
+    def test_it_names_its_source_licence_and_keeps_the_whole_notice(self):
+        manifest = self.english.manifest()
+        self.assertIn("SCOWL 2020.12.07", manifest["source"])
+        self.assertIn("WordNet", manifest["licence"])
+        notice = (REAL.parent / "COPYRIGHT").read_text(encoding="utf-8")
+        for holder in ("Copyright 2000-2018 by Kevin Atkinson",
+                       "WordNet 1.6 Copyright 1997 by Princeton University",
+                       "Copyright (c) J Ross Beresford 1993-1999", "Copyright 1993, Geoff Kuenning"):
+            self.assertIn(holder, notice)
+
+
+class TheGuardOnTheReadingsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        english = read_english_words(REAL)
+        cls.readings = readings()
+        cls.off = {r["id"]: run(r) for r in cls.readings}
+        cls.on = {r["id"]: run(r, english=english) for r in cls.readings}
+
+    def test_what_the_english_list_holds_on_the_read_stops(self):
+        held = {rid: [(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
+                      for p in result.not_recognised if p.held]
+                for rid, result in self.on.items()}
+        self.assertEqual({rid: pieces for rid, pieces in held.items() if pieces},
+                         HELD_IN_READINGS)
+
+    def test_the_guard_only_moves_forgiven_errors_to_held_ones(self):
+        for reading in self.readings:
+            off, on = self.off[reading["id"]], self.on[reading["id"]]
+            self.assertEqual(on.errors_import, off.errors_import)
+            lost = sum(p.errors for p in off.forgiven) - sum(p.errors for p in on.forgiven)
+            self.assertEqual(lost, sum(p.errors for p in on.not_recognised if p.held),
+                             reading["id"])
 
 
 class TheReadingsTests(unittest.TestCase):
