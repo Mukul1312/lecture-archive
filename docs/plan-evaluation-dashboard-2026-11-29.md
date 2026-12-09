@@ -2576,7 +2576,44 @@ of `awaiting-review.tsv`; round 2 must leave out the `held` pairs (`WordList.hel
 
 **Manual check.** Open `http://127.0.0.1:8061/`. The headline reads 5.0% in English, 37.8% in
 Sanskrit and 30.7% in Bengali; each tile's "Forgiven" line says "listed 74", "listed 380" and
-"listed 30".
+"listed 30". (Superseded by round 2, section 2u.)
+
+## 2u. Update, 10 December 2026: review round 2
+
+**What was asked.** The next 50 pairs awaiting review with the most errors, the 9 pairs held in
+round 1 left out: 122 of the 445 errors still to ask, 2 to 4 a pair. Same cards as round 1; the
+guide now says what he decided in round 1 about endings (nayane / nayana is one word) instead of
+calling another grammatical form a different word. One card came pre-set: guna / gun to
+"different", quoting his words in chat on 9 December ("gun is english word while guna is
+sanskrit term"); he left it as is. Sheet, generator and answers in the git-ignored
+`_work/review-round-2-2026-12-10/`.
+
+**His answers:** 27 the same word (67 errors), 21 held until 10 more lectures are reviewed (50),
+2 different (5): acha acha acha / chacha, and guna / gun.
+
+**Recorded, at his yes in chat ("yes please do", 10 December):** word list version 4 (50621ea):
+63 entries, 7 different, 30 held. Tables, estimate and explorer files rebuilt in place from
+50621ea, clean; the tables before round 2 are in
+`_work/review-round-2-2026-12-10/tables-0.5-before-round-2/`. A "same" answer covers both
+orders, so `kaviraja / kaviraj` went with card 40's `kaviraj / kaviraja`.
+
+| Language | After round 1 | After round 2 | Awaiting review | Lowest |
+|---|---|---|---|---|
+| English | 4.95% | **4.88%** (2.64-9.03%) | 133 → 114 errors | 4.38% → 4.39% |
+| Sanskrit | 37.76% | **35.39%** (27.79-45.08%) | 249 → 204 | 23.38% → 23.61% |
+| Bengali | 30.69% | **29.34%** (19.89-43.27%) | 88 → 79 | 17.51% |
+
+Over every language heard, 425 errors in 286 pairs await review; 103 of those errors are in the
+30 held pairs.
+
+**Rounds stop here for now (recommended, 10 December).** Without the held pairs about 322 errors
+remain, about 1.3 a pair, so a third round of 50 would settle some 70-80. The next round is worth
+holding until more lectures are reviewed: pairs then gather more errors, and the 30 held pairs
+come due at the same time.
+
+**Manual check.** Open `http://127.0.0.1:8061/`. The headline reads 4.9% in English, 35.4% in
+Sanskrit and 29.3% in Bengali; each tile's "Forgiven" line says "listed 90", "listed 421" and
+"listed 39".
 
 ## 3. Rules that bind this work
 
