@@ -2517,6 +2517,67 @@ All 28 Errors cells with a figure carry the line, and none overflows.
 4. Open a stop from Stops whose answer is "both are right". Its panel lists "Charged, by label"
    and "Awaiting review".
 
+## 2t. Update, 9-10 December 2026: review round 1 of the pairs awaiting review
+
+**What was asked.** The 50 pairs awaiting review that hold the most errors (568 of 1,017, over
+every language heard), one Plannotator card each: "is it the same word, only spelled another
+way?" Each card showed the pair, its example stop in its sentence, up to two more places, how
+many errors it settles and the code's label. The cards carried no recommendation, so nothing
+anchored the answer. The sheet, its generator and the raw answers are in the git-ignored
+`_work/review-round-1-2026-12-09/`.
+
+**Mukul answered all 50** (9 December 2026, late):
+
+| Answer | Pairs | Errors |
+|---|---|---|
+| Same word | 36 | 486 |
+| Wait: "it requires more data, review after 10 more lectures; till then not forgiven" | 9 | 53 |
+| Different word | 5 | 29 |
+
+Different: huh / ha, it is / this, mahajano yena / maha janena, pranaya mahima / pranayama hima,
+these / this. Held: ba he / bahe, govindanandini / govinda nandini, cari / chari, mayayapahrta /
+mayaya apahrta, mrga mada / mrgamada, haya / ha i, haya / hoy, vina / bina, gaura anga / gauranga.
+
+**Recorded, at his yes in chat ("yes please do these 3", 10 December):**
+
+1. `data/review/forgiven-words.json` version 3, schema `forgiven-words/2`: the 36 entries, and
+   two new lists, `different` and `held`. Every decision records `decided_by` or `accepted_by`
+   as the role `steward` (the repository is public), the date, and the card, places and example
+   stop as evidence; a held pair also records `until` (10 more lectures reviewed after this
+   export).
+2. The code (`scripts/eval_forgiven.py`, f0c4bc7): a pair decided `different` stays charged and
+   no longer awaits review, in either order (`this / it is` at Cc. Ādi 9.46 stop 0481 went with
+   `it is / this`); a `held` pair still awaits review and nothing forgives it; a pair decided
+   twice, or a version 1 list holding decisions, is refused. Two entries warn as English, as
+   designed, and he accepted both: alright / all right and mad man / madman.
+3. Tables 0.5, the estimate and the explorer's files rebuilt in place, `--replace`, from revision
+   f0c4bc7, clean. The tables before round 1 are kept in
+   `_work/review-round-1-2026-12-09/tables-0.5-before-round-1/`.
+
+**The figures** (TRIAL export 2026-12-07T161906Z, these 10 lectures):
+
+| Language | Before | After | Awaiting review before | After | Lowest before | After |
+|---|---|---|---|---|---|---|
+| English | 5.26% | **4.95%** (2.70-9.07%) | 223 in 116 pairs | 133 in 92 | 4.31% | 4.38% |
+| Sanskrit | 59.70% | **37.76%** (29.95-47.60%) | 642 in 185 | 249 in 151 | 22.63% | 23.38% |
+| Bengali | 35.18% | **30.69%** (21.40-44.02%) | 120 in 79 | 88 in 66 | 17.22% | 17.51% |
+
+The list forgives 74, 380 and 30 errors. Over every language heard, 498 errors in 316 pairs
+await review. The lowest figures rose because the 5 different pairs can no longer be forgiven.
+At BG 3.37 stop 0292 "bona fide" sat inside a longer piece: the list forgave that word alone
+(2 errors), and `mahajana mahajana / maha jana maha jana` now awaits review as its own pair.
+
+**Tests.** The five evaluation suites, 336 tests, and `tests/transcript_accuracy`, OK. One test
+held "the real list is empty, version 2"; it now holds round 1 (version 3, 36 entries, 5
+different, 9 held, the two warnings). Two tables tests name the manifest's new counts.
+
+**Next round.** The generator in `_work/review-round-1-2026-12-09/make_cards.py` takes the top
+of `awaiting-review.tsv`; round 2 must leave out the `held` pairs (`WordList.held_pairs()`).
+
+**Manual check.** Open `http://127.0.0.1:8061/`. The headline reads 5.0% in English, 37.8% in
+Sanskrit and 30.7% in Bengali; each tile's "Forgiven" line says "listed 74", "listed 380" and
+"listed 30".
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.
