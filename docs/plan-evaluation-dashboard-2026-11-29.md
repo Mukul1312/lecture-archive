@@ -2419,8 +2419,8 @@ the claim "these ten lectures":
 - `scripts/eval_export_sde.py`: each manifest row carries strict, import, forgiven, awaiting and
   charged.
 - `scripts/eval_app/`, page by page:
-  - **Overview:** a line under the headline, a box in each tile, and a ring on the forest at
-    each figure's lowest.
+  - **Overview:** a line under the headline, a box in each tile, and each figure's lowest on the
+    forest (see choice 6 below).
   - **Stop panel:** charged, forgiven, charged by label, and awaiting review.
   - **Lecture page:** awaiting review per language beside its counts.
   - **Lectures:** awaiting review and the lowest in each cell. Under 100 words, the lowest is the
@@ -2440,41 +2440,78 @@ the claim "these ten lectures":
   does not, so the page's text now follows the tables' format.
 - **The pairs file named a stop twice** when a pair came twice in it ("#0033 #0033"). Fixed, with
   a test.
+- **The Stops page said "Errors" is the import's count**, less what the "both are right" rules
+  forgive. It now says what the figure charges in the tables' own format (`views.stops_errors`),
+  with a test.
 
-**Choices made where the brief was silent, for Mukul to confirm or change.**
+**Choices made where the brief was silent.** Mukul confirmed 1 to 5 the same evening and asked
+for 6 to be fixed.
 
-1. Windows apply only at "both fine" stops that were not sent back.
+1. Windows apply only at "both fine" stops that were not sent back. **Confirmed.**
 2. The `english` label covers every look-alike with an English word on one side: a spelling, a
-   join, or a join with a word just outside the stop.
+   join, or a join with a word just outside the stop. **Confirmed.**
 3. The word list applies at sent-back stops too, though those sit out of the figure.
-4. The word list went to version 2, because its conditions changed.
+   **Confirmed.**
+4. The word list went to version 2, because its conditions changed. **Confirmed.**
 5. An entry whose two sides are both English words (it is/this) loads with a warning, not a
-   refusal.
-6. On the Overview's forest, English's ring (4.31%) nearly hides under its dot (5.26%).
+   refusal. **Confirmed.**
+6. On the Overview's forest, English's lowest (4.31%) hid under its figure's dot (5.26%). **Fixed**
+   (his words: "the lowest value must be visible even when it sits close to the figure").
+   - **The cause.** One axis runs to past 80% for all three languages, so 0.95 points is about
+     7 px there, inside the 14 px dot. Any mark on the dot's own row hides, a line to the dot
+     included.
+   - **What was chosen, with the `ui-ux-design` and dataviz skills.** A figure and its lowest are
+     a before-and-after pair, which dataviz draws as a dumbbell: one hue, two marks and a line.
+     Where marks collide it uses a leader line, never a mark moved off its value.
+   - **So each language now has a sub-row just under its figure.** A tick sits at the lowest's
+     true x, labelled "lowest 4.31%" under the line. A 2 px line in the language's hue runs from
+     the tick to under the dot and up into it. The vertical offset keeps it visible however close
+     the two values are, and x stays exact.
+   - **The ring went.** Hollow dots already mean "the owner's trial" on the Lecture page.
+   - **The label moved under the line.** To the tick's left, English's label ran across the 0%
+     axis.
+   - The legend key is a tick with its line.
 
-**Tests:** 328 pass (`eval_forgiven` 59, `eval_tables` 91, `eval_estimate` 54, `eval_export_sde`
-8, `eval_app` 116), and `transcript_accuracy`'s 69.
+**Tests:** 329 pass (`eval_forgiven` 59, `eval_tables` 91, `eval_estimate` 54, `eval_export_sde`
+8, `eval_app` 117), and `transcript_accuracy`'s 69.
 
-**Checked in Chrome** on 8061 against a scratch build of the 0.5 tables:
+**Written under `data/reference`, with Mukul's yes, in this order.** The folder is git-ignored,
+so nothing of it is committed.
 
-- Overview, its tiles, forest and others table;
-- Lectures, Lecture (summary and tape), a stop panel and its tooltips;
-- Errors (every cell's line, the tiles, the most-confused words);
+1. `_work/both-are-right-2026-12-09/sent-back-2026-12-09.tsv` copied to
+   `data/reference/review/sent-back-2026-12-09.tsv`: 56 stops, SHA-256 `ad468425…4e61`, the same
+   bytes. This came first because it is the default `--sent-back` of `scripts.eval_tables`.
+2. Tables 0.3, with their `sde/`, moved to `review/eval-tables-0.3/2026-12-07T161906Z/`.
+   `review/eval/` was then empty.
+3. Tables 0.5 built into `review/eval/2026-12-07T161906Z/` with the handoff's three commands
+   (`eval_tables` with `--source` and `--count-unknown-as-heard`; `eval_estimate --owner-trial
+   count --claim these-lectures`; `eval_export_sde`). The manifest records revision `c509801`,
+   clean, and the sent-back list's hash. The figures are the scratch build's to the error: 1,231
+   / 1,034 / 235 charged; 1,017 errors in 358 pairs awaiting review, over every language heard.
+
+**Checked in Chrome** on 8061, first on the scratch build and then on these tables:
+
+- Overview: the headline's line, the tiles, the others table, and the forest's lowest with its
+  hover;
+- Lectures, and the Lecture page's summary and tape;
+- Errors: every cell's line, the tiles, the most-confused words;
+- Stops: the lede, and Arrival class #0284 ("both are right", a window, 3 errors in 2 pairs
+  awaiting review), opened and closed with Escape;
 - no console errors.
 
 All 28 Errors cells with a figure carry the line, and none overflows.
 
-**Not done here:** nothing has been written under `data/reference` yet, and nothing was pushed.
+**Not done here:** nothing was pushed.
 
 **Manual check.**
 
 1. `.venv/Scripts/python.exe -m unittest tests.eval_forgiven.test_eval_forgiven tests.eval_tables.test_eval_tables tests.eval_estimate.test_eval_estimate tests.eval_export_sde.test_eval_export_sde tests.eval_app.test_views`
-   should report 328 tests, OK.
-2. Once the 0.5 tables are written under `data/reference` (until then the app reads 0.3 and
-   says awaiting review is not counted), start the app with
-   `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8061` and open
-   `http://127.0.0.1:8061/`. Under the headline, a line gives each language's awaiting
-   review and lowest. Each tile has a grey "Awaiting review" box.
+   should report 329 tests, OK.
+2. Start the app with `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8061` and
+   open `http://127.0.0.1:8061/`. The top bar says "tables 0.5". Under the headline, a line gives
+   each language's awaiting review and lowest. Each tile has a grey "Awaiting review" box. On the
+   forest, each language has a tick labelled "lowest …%" under its row, joined to the dot,
+   English's included.
 3. Open Errors. Under every lecture's figure, a muted line reads "awaiting N in P pairs, lowest
    X". The "Errors charged" tile gives the same for the language picked.
 4. Open a stop from Stops whose answer is "both are right". Its panel lists "Charged, by label"

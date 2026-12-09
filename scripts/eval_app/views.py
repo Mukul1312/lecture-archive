@@ -15,9 +15,10 @@ What it holds to (plan, section 3):
   whose lecture counts are not the tables' stops the load with the reason. No estimate at all is
   not an error: the Overview then says there is no figure and why, with the counts that exist.
 - **One definition of an error.** A stop's error count is what the figure charges (`el_errors`):
-  in tables 0.4 the import's count (`el_errors_import`) less what the "both are right" rules
-  forgive, each forgiven word listed on its stop with its kind and both spellings; in older
-  tables the import's count itself. The marks
+  in tables 0.5, strict first, every difference (`el_errors_strict`) less what the word list
+  and the windows forgive, each forgiven word listed on its stop with its kind and both
+  spellings, and each charged one with its label and whether it awaits review; in tables 0.3 the
+  import's count itself (`el_errors_import` in 0.5). The marks
   on a stop's words, the confused pairs and the runs come from the cheapest alignment
   (`scripts.word_errors`), which forgives nothing: that is the tables' strict split, `el_wrong`,
   `el_missing` and `el_extra`. `check_strict` holds the two equal on every stop, and the pages
@@ -2380,6 +2381,15 @@ def _figure_forgives(tables: Tables) -> str:
         return ("only a pair a person accepted onto the word list and the same word said just "
                 "outside the stop")
     return "a romanisation a reader accepts and what the \"both are right\" rules forgive"
+
+
+def stops_errors(tables: Tables) -> str:
+    """What the Stops page's "Errors" column is, in these tables' format."""
+    if _strict_first(tables):
+        return ("\"Errors\" is what the figure charges, strict first: every difference but what "
+                f"it forgives, which is {_figure_forgives(tables)}.")
+    return ("\"Errors\" is what the figure charges: the import's count, less what the \"both "
+            "are right\" rules forgive.")
 
 
 def _cell_awaiting(cell: dict, rows: list[dict], strict_first: bool) -> str:

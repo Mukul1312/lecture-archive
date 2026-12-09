@@ -299,7 +299,7 @@ def build(tables, checked: int):
                                      "(100 words or more)"]),
                           html.Span([html.Span(className="key bar"), "95% interval"]),
                           html.Span([html.Span(className="key dot"), "the figure"]),
-                          html.Span([html.Span(className="key ring"), "lowest, every pair "
+                          html.Span([html.Span(className="key lowest"), "lowest, every pair "
                                      "awaiting review accepted"]),
                       ], className="legend"),
                       note="One axis for all three. Hover a dot for its lecture."),
@@ -425,21 +425,30 @@ def build(tables, checked: int):
             html.Div([tip("Charged by label"), f" {labels}"],
                      className="tile-small")], className="tile-forgiven")]
 
+    # How far below a language's row its "lowest" sits, in rows. On one axis for all three
+    # languages English's lowest (4.31%) lay 7 px from its figure (5.26%), under the 14 px dot,
+    # so a mark on the row itself hid. Below the row it shows however close the two are, and
+    # its x stays the value's own.
+    LOWEST_DROP = 0.3
+
     def forest_figure():
         rows = views.forest(tables)
         figure = go.Figure()
         names = [row["name"] for row in rows]
+        # A numeric y axis, first language at the top, so a row's lowest can sit just below it.
+        place = {name: len(names) - 1 - k for k, name in enumerate(names)}
         for row in rows:
+            y = place[row["name"]]
             figure.add_trace(go.Scatter(
                 x=[100 * lecture["rate"] for lecture in row["lectures"]],
-                y=[row["name"]] * len(row["lectures"]), mode="markers",
+                y=[y] * len(row["lectures"]), mode="markers",
                 marker={"size": 8, "color": OTHER, "line": {"color": "#ffffff", "width": 2}},
                 hovertext=[f"{lecture['name']}: {100 * lecture['rate']:.2f}% "
                            f"({lecture['errors']} errors in {lecture['words']:,} words)"
                            for lecture in row["lectures"]], hoverinfo="text"))
             if row["low"] is not None:
                 figure.add_trace(go.Scatter(
-                    x=[100 * row["low"], 100 * row["high"]], y=[row["name"]] * 2, mode="lines",
+                    x=[100 * row["low"], 100 * row["high"]], y=[y] * 2, mode="lines",
                     line={"color": colour(row["language"]), "width": 8},
                     opacity=0.35, hoverinfo="text",
                     hovertext=f"95% interval {100 * row['low']:.2f}% to "
@@ -449,17 +458,29 @@ def build(tables, checked: int):
                        f"{row['awaiting_pairs']:,} distinct pairs; lowest "
                        f"{100 * row['lowest']:.2f}% if every pair were accepted")
             if row["lowest"] is not None:
-                # How low the figure could go: a ring in the language's colour, no fill.
+                # How low the figure could go: a tick at the lowest, just below the row, and a
+                # line from it to under the figure's dot and up into it (a dumbbell whose second
+                # end drops below the row). Not a ring: hollow dots mean the owner's trial on
+                # the Lecture page.
+                said = (f"{row['name']}: lowest {100 * row['lowest']:.2f}%, every pair awaiting "
+                        f"review accepted ({row['awaiting_errors']:,} errors in "
+                        f"{row['awaiting_pairs']:,} distinct pairs)")
+                low = y - LOWEST_DROP
                 figure.add_trace(go.Scatter(
-                    x=[100 * row["lowest"]], y=[row["name"]], mode="markers",
-                    marker={"size": 12, "color": "rgba(0,0,0,0)",
+                    x=[100 * row["lowest"], 100 * row["rate"], 100 * row["rate"]],
+                    y=[low, low, y], mode="lines", hoverinfo="text", hovertext=said,
+                    line={"color": colour(row["language"]), "width": 2}, cliponaxis=False))
+                figure.add_trace(go.Scatter(
+                    x=[100 * row["lowest"]], y=[low], mode="markers+text",
+                    marker={"symbol": "line-ns", "size": 12,
                             "line": {"color": colour(row["language"]), "width": 2.5}},
-                    hoverinfo="text", cliponaxis=False,
-                    hovertext=f"{row['name']}: lowest {100 * row['lowest']:.2f}%, every pair "
-                              f"awaiting review accepted ({row['awaiting_errors']:,} errors in "
-                              f"{row['awaiting_pairs']:,} distinct pairs)"))
+                    # Under the line from the tick on: to the tick's left, English's label
+                    # (4.31%) ran across the 0% axis.
+                    text=[f"lowest {100 * row['lowest']:.2f}%"], textposition="bottom right",
+                    textfont={"color": MUTED, "size": 12}, hoverinfo="text", hovertext=said,
+                    cliponaxis=False))
             figure.add_trace(go.Scatter(
-                x=[100 * row["rate"]], y=[row["name"]], mode="markers+text",
+                x=[100 * row["rate"]], y=[y], mode="markers+text",
                 marker={"size": 14, "color": colour(row["language"]),
                         "line": {"color": "#ffffff", "width": 2}},
                 text=[f"{100 * row['rate']:.2f}%"], textposition="top center",
@@ -468,10 +489,10 @@ def build(tables, checked: int):
         top = max([100 * (row["high"] or row["rate"]) for row in rows]
                   + [100 * lecture["rate"] for row in rows for lecture in row["lectures"]] + [10])
         figure.update_layout(graph_layout(
-            90 + 70 * len(rows), margin={"l": 90, "r": 24, "t": 30, "b": 40},
+            90 + 80 * len(rows), margin={"l": 90, "r": 24, "t": 30, "b": 40},
             xaxis=axis(range=[0, top * 1.08], ticksuffix="%", title="word error rate"),
-            yaxis=axis(categoryorder="array", categoryarray=list(reversed(names)),
-                       showgrid=False, tickfont={"color": INK, "size": 13})))
+            yaxis=axis(tickvals=list(place.values()), ticktext=list(place), showgrid=False,
+                       range=[-0.75, len(names) - 0.5], tickfont={"color": INK, "size": 13})))
         return figure
 
     def coverage_row(language, entry):
@@ -595,8 +616,7 @@ def build(tables, checked: int):
         return html.Div([
             html.Div([html.H1("Stops"),
                       html.P("Every place a reviewer was asked to listen. Click a row to open "
-                             "it on the right. \"Errors\" is what the figure charges: the "
-                             "import's count, less what the \"both are right\" rules forgive.",
+                             f"it on the right. {views.stops_errors(tables)}",
                              className="lede")], className="page-head"),
             html.Div([
                 dcc.Dropdown(id="stops-language", options=language_options,

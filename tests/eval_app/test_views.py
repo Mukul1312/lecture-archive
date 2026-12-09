@@ -1777,6 +1777,16 @@ class ErrorsAwaitingReview(Folder):
         self.assertIn("figure charges it until", found["note"])
         self.assertNotIn("usually forgives", found["note"])
 
+    def test_the_stops_page_says_what_its_errors_are_in_each_format(self):
+        write_tables(self.folder)
+        said = views.stops_errors(views.load(self.folder))
+        self.assertIn("strict first", said)
+        self.assertIn("word list", said)
+        self.assertNotIn("import's count", said)
+        write_tables(self.folder, schema="eval-tables/0.3")
+        self.assertIn("the import's count, less what the \"both are right\" rules forgive",
+                      views.stops_errors(views.load(self.folder)))
+
     def test_older_tables_say_the_tile_and_table_count_nothing_awaiting(self):
         write_tables(self.folder, schema="eval-tables/0.3")
         found = views.confused_pairs(views.load(self.folder), "english")
