@@ -1,12 +1,20 @@
-"""What the review figures forgive at a "both fine" stop, tried on the 191 stops that were read.
+"""Strict first: what the review figures forgive, and how they sort what they charge.
 
-Plan of 29 November 2026, section 2l, "9 December 2026: 'both are right' decided". The rule is
-built from the page's readings (`tests/fixtures/both_fine_readings.json`, from
-`research/docs/evaluation/both-are-right-2026-12-09.md`): it must recognise them, and must
-forgive none of the 74 errors in "the rest" (rule 7).
+Plan of 29 November 2026, section 2s (Mukul, 9 December 2026, evening), replacing the forgiving
+rule of section 2l: the review figures charge every difference left after the scorer's own
+normalisation, with no romanisation allowance. The only forgiveness is the word list, each pair
+accepted by a person, and a word the other text wrote identically just outside a "both fine"
+stop (a window). Spelling, joined words and the English guard forgive nothing: they sort each
+charged difference under a label, so a person can review it fast. A pair that looks like one word
+written two ways, and that the verse finder sees as the same, is awaiting review: the word list
+could take it.
 
-Where the rule and the reading disagree on a stop the reading kept, the stop is named in
-`DIFFERENCES` with the reason, so the disagreement stays visible instead of being averaged away.
+The sorter is tried on the 191 "both fine" stops that were read
+(`tests/fixtures/both_fine_readings.json`, from `research/docs/evaluation/both-are-right-2026-12-09.md`):
+what the reading took for one word must be awaiting review, and the 74 errors in "the rest"
+(rule 7) must not be forgiven. Where the sorter and the reading disagree on a stop the reading
+kept, the stop is named in `DIFFERENCES` with the reason, so the disagreement stays visible
+instead of being averaged away.
 """
 
 import hashlib
@@ -16,9 +24,11 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from scripts.eval_forgiven import (EMPTY, KINDS, SORTS, EnglishWords, context, forgive,
-                                   read_english_words, read_word_list, same_spelling)
-from scripts.review_import import version_errors
+from scripts.eval_forgiven import (EMPTY, KINDS, LABELS, EnglishWords, context, forgive,
+                                   read_english_words, read_word_list, same_spelling,
+                                   strict_errors)
+from scripts.review_import import tokens, version_errors
+from scripts.transcript_accuracy import score
 from scripts.verse_match import skeleton
 
 REPO = Path(__file__).resolve().parents[2]
@@ -26,42 +36,15 @@ FIXTURE = REPO / "tests/fixtures/both_fine_readings.json"
 REST = ("one-text", "form", "different")
 VOWEL_CHANGES = (("bija", "beja"), ("mumuksu", "mumukhyo"), ("nare", "nari"), ("kripa", "krupa"),
                  ("ahaituki", "ahetuki"))
-
-# Stops the reading kept where the rule forgives a different number of errors:
-# {stop id: (the rule forgives, the reading forgave, why)}.
-DIFFERENCES = {
-    # A doubled consonant. The rule cannot tell `alright / all right` or `kroddha / krodha` from
-    # `later / latter`, an English word for another, which is one of the 74 errors in the rest.
-    # `alright / all right` is one of the six pairs proposed for the word list (rule 4).
-    "bg-3-37-the-duty-of-a-hu#0238": (0, 2, "alright / all right: a doubled consonant"),
-    "bg-3-37-the-duty-of-a-hu#0239": (0, 2, "alright / all right: a doubled consonant"),
-    "bg-3-37-the-duty-of-a-hu#0498": (0, 1, "kroddha / krodha: a doubled consonant"),
-    "evening-darshan-about-bh#0405": (0, 1, "samvit / samvitta: a doubled consonant"),
-    # The reading took `amsa haite / ansha hoite` as one pair the verse finder does not see as
-    # the same; the rule takes the two words apart and forgives `haite / hoite`, which it does.
-    "cc-adi-lila-3-19-21-gopi#0799": (1, 0, "haite / hoite forgiven on its own; amsa / ansha "
-                                            "stays charged"),
-    # The reading heard `bhasya` as written just outside the stop; the rule finds it in neither
-    # text's edge more often than in its own, so it stays charged and listed.
-    "cc-adi-lila-7-114-why-lo#0078": (0, 1, "bhasya: not found just outside the stop"),
-}
-
-# Stops of the rest where the rule forgives words the reading charged:
-# {stop id: (windows the rule forgives, why)}. Every stop of the rest goes back to its reviewer
-# (rule 7), so these move no figure; they are kept here so the rule's reach stays visible.
-REST_DIFFERENCES = {
-    # ElevenLabs wrote `krupa, the mercy is ahetuki`; the published text has `The mercy` two
-    # words after the stop. The rule takes them for words written just outside it; the reading
-    # took them for ElevenLabs's own words.
-    "arrival-address-from-usa#0065": (2, "the mercy: in the published text just after the stop"),
-}
+LOOK_ALIKE = ("spelling", "joined", "english")
 
 
-# The rule alone, with no English word to hold a pair: how the readings were judged.
-GUARD_OFF = EnglishWords.of((), source="none: the rule alone, as the reading judged it")
+# The sorter with no English word to label a pair: how the readings were judged.
+GUARD_OFF = EnglishWords.of((), source="none: the sorter alone, as the reading judged it")
 
-# Pairs the rule takes for one word that are two ordinary English words, or an English word and
-# a Sanskrit look-alike (Mukul, 9 December 2026). None is in the 7 December export.
+# Pairs that look like one word written two ways and are two ordinary English words, or an
+# English word and a Sanskrit look-alike (Mukul, 9 December 2026). None is in the 7 December
+# export.
 SPELLING_HELD = (("then", "than"), ("and", "end"), ("on", "an"), ("some", "same"),
                  ("were", "war"), ("for", "far"), ("get", "got"), ("around", "round"),
                  ("again", "gain"), ("away", "way"), ("ago", "go"),
@@ -71,7 +54,7 @@ JOINED_HELD = (("may be", "maybe"), ("a part", "apart"), ("every day", "everyday
                ("a while", "awhile"))
 WINDOW_HELD = (("there", "their"), ("then", "than"), ("were", "where"), ("quiet", "quite"),
                ("these", "those"), ("though", "through"), ("lose", "loose"))
-# The guard's own tests use these words as the English list; the real list is tried on the
+# The label's own tests use these words as the English list; the real list is tried on the
 # readings below.
 ENGLISH = EnglishWords.of(
     ({word for pairs in (SPELLING_HELD, JOINED_HELD, WINDOW_HELD) for pair in pairs
@@ -79,7 +62,7 @@ ENGLISH = EnglishWords.of(
      | {"apart", "maybe", "everyday", "anyway", "into", "onto", "awhile", "spiritual", "some",
         "somebody", "where", "somewhere", "mad", "man", "madman"})
     - {"maya", "veda", "sena", "sanga"},
-    source="the guard's tests")
+    source="the label's tests")
 
 
 def readings() -> list[dict]:
@@ -87,8 +70,8 @@ def readings() -> list[dict]:
 
 
 def run(reading: dict, word_list=EMPTY, english=None):
-    """The rule on one reading. Without `english` the guard is off, so the rule is judged as the
-    reading judged it; `TheGuardOnTheReadingsTests` adds the English word list."""
+    """The sorter on one reading. Without `english` no pair is labelled `english`, so the sorter
+    is judged as the reading judged it; `TheEnglishLabelOnTheReadingsTests` adds the list."""
     contexts = {source: context(version) for source, version in reading["context"].items()}
     return forgive(reading["settled"].split(), reading["elevenlabs"].split(), contexts=contexts,
                    both_right=True, word_list=word_list, english=english or GUARD_OFF)
@@ -106,7 +89,8 @@ def word_list_of(*entries: tuple[str, ...]):
 
 
 def read_safe(reading: dict) -> dict[str, int]:
-    """What the reading forgives under rules 2 and 6, by kind."""
+    """What the reading took for the same word, by kind: windows, and spellings or joined words
+    the verse finder sees as the same with no vowel changed."""
     out = Counter()
     for kind, n, text in reading["labels"]:
         if kind == "window":
@@ -119,70 +103,156 @@ def read_safe(reading: dict) -> dict[str, int]:
     return out
 
 
-class TheRuleTests(unittest.TestCase):
-    def test_the_vowel_changes_are_not_forgiven(self):
+def labelled(result) -> list[tuple]:
+    return [(p.label, p.settled, p.elevenlabs, p.errors, p.english, p.awaiting)
+            for p in result.charged]
+
+
+class TheStrictCountTests(unittest.TestCase):
+    """No scorer allowance: every difference left after the scorer's normalisation is charged.
+    The bake-off scorer keeps its allowance, so no bake-off figure moves."""
+
+    NONE = {"published": context({}), "elevenlabs": context({})}
+
+    def test_a_romanisation_the_scorer_accepts_is_charged(self):
+        self.assertEqual(version_errors(["Kṛṣṇa"], ["Krishna"]), 0)     # the bake-off's count
+        self.assertEqual(strict_errors(["Kṛṣṇa"], ["Krishna"]), 1)
+        for both_right in (False, True):
+            result = forgive(["Kṛṣṇa"], ["Krishna"], contexts=self.NONE, both_right=both_right,
+                             word_list=EMPTY, english=ENGLISH)
+            self.assertEqual((result.errors_strict, result.errors, result.forgiven),
+                             (1, 1, []))
+            self.assertEqual(labelled(result), [("spelling", "krsna", "krishna", 1, None, True)])
+
+    def test_the_strict_count_is_the_scorer_s_with_no_word_marked(self):
+        for settled, written in (("Kṛṣṇa is the Supreme", "Krishna is Supreme Lord"),
+                                 ("rajo-guṇa, tamo-guṇa,", "raj gun, tamagun,"),
+                                 ("", "Gauranga Mahaprabhu."), ("a bona fide", "bonafide")):
+            reference = tokens(settled.split())[0]
+            tally = score(reference, [False] * len(reference), tokens(written.split())[0])
+            self.assertEqual(strict_errors(settled.split(), written.split()),
+                             tally["wrong"] + tally["missing"] + tally["inserted"], settled)
+            self.assertEqual(tally["near"], 0)
+
+    def test_every_charged_error_is_given_to_one_piece(self):
+        result = forgive("rajo-guṇa, tamo-guṇa,".split(), "raj gun, tamagun,".split(),
+                         contexts=self.NONE, both_right=False, word_list=EMPTY, english=ENGLISH)
+        self.assertEqual(sum(p.errors for p in result.charged + result.forgiven),
+                         result.errors_strict)
+        self.assertEqual(result.errors_strict, 4)
+
+
+class TheSorterTests(unittest.TestCase):
+    def test_the_vowel_changes_are_not_the_same_spelling(self):
         for a, b in VOWEL_CHANGES:
             self.assertFalse(same_spelling(a, b), (a, b))
 
-    def test_what_the_verse_finder_sees_differently_is_not_forgiven(self):
+    def test_what_the_verse_finder_sees_differently_is_not_the_same_spelling(self):
         for a, b in (("jiveta yavata", "jivetajavata"), ("manava", "manavah"),
                      ("jagat", "jagad")):
             self.assertFalse(same_spelling(a, b), (a, b))
 
-    def test_spellings_a_reader_and_the_verse_finder_agree_on_are_forgiven(self):
+    def test_spellings_a_reader_and_the_verse_finder_agree_on_are_the_same_spelling(self):
         for a, b in (("acaryas", "acharyas"), ("cetana", "chetana"), ("vikacita", "vikachita"),
                      ("jayantakrt", "jayantakrita"), ("bona fide", "bonafide"),
                      ("upata rupayo", "upatarupaya")):
             self.assertTrue(same_spelling(a, b), (a, b))
 
-    def test_an_english_word_for_another_is_not_forgiven(self):
+    def test_an_english_word_for_another_is_not_the_same_spelling(self):
         # `later / latter` is among the 74 errors of the rest (BG 3.37 #0014).
         for a, b in (("later", "latter"), ("beasts", "beast"), ("economics", "economic"),
                      ("intelligence", "intelligences")):
             self.assertFalse(same_spelling(a, b), (a, b))
 
-    def test_a_word_written_just_outside_the_stop_is_forgiven_as_a_window(self):
+    def test_a_spelling_is_charged_labelled_and_awaiting_review(self):
+        contexts = {"published": context({}), "elevenlabs": context({})}
+        for both_right in (True, False):
+            result = forgive(["acaryas"], ["acharyas"], contexts=contexts, both_right=both_right,
+                             word_list=EMPTY, english=ENGLISH)
+            self.assertEqual((result.errors, result.forgiven), (1, []))
+            self.assertEqual(labelled(result),
+                             [("spelling", "acaryas", "acharyas", 1, None, True)])
+            self.assertEqual(result.awaiting_errors, 1)
+
+    def test_the_same_word_written_just_outside_the_stop_is_forgiven_as_a_window(self):
         # ElevenLabs wrote `Krishna prema`, and in the published text `prema` fell after the
         # stop's end.
         contexts = {"published": context({"before": ["of"], "after": ["prema", "is", "the"]}),
                     "elevenlabs": context({"before": ["of"], "after": ["is", "the"]})}
         result = forgive(["Krishna"], ["Krishna", "prema"], contexts=contexts, both_right=True,
                          word_list=EMPTY, english=ENGLISH)
-        self.assertEqual(result.errors_import, 1)
+        self.assertEqual(result.errors_strict, 1)
         self.assertEqual([(p.kind, p.settled, p.elevenlabs, p.errors) for p in result.forgiven],
                          [("window", "", "prema", 1)])
-        self.assertEqual(result.not_recognised, [])
+        self.assertEqual((result.charged, result.errors), ([], 0))
 
-    def test_an_article_beside_a_joined_word_stays_charged(self):
-        # BG 3.37 #0108: `a bona fide` against `bonafide`. The join is forgiven; `a` is not.
+    def test_a_near_word_just_outside_the_stop_is_no_window(self):
+        # Only the identical word, after the scorer's normalisation: `premah` beside `prema` is
+        # charged, a word in one text only.
+        contexts = {"published": context({"before": ["of"], "after": ["premah", "is", "the"]}),
+                    "elevenlabs": context({"before": ["of"], "after": ["is", "the"]})}
+        result = forgive(["Krishna"], ["Krishna", "prema"], contexts=contexts, both_right=True,
+                         word_list=EMPTY, english=ENGLISH)
+        self.assertEqual((result.forgiven, result.errors), ([], 1))
+        self.assertEqual(labelled(result), [("one-text", "", "prema", 1, None, False)])
+
+    def test_a_window_is_forgiven_only_at_a_both_fine_stop(self):
+        contexts = {"published": context({"before": ["of"], "after": ["prema", "is", "the"]}),
+                    "elevenlabs": context({"before": ["of"], "after": ["is", "the"]})}
+        result = forgive(["Krishna"], ["Krishna", "prema"], contexts=contexts, both_right=False,
+                         word_list=EMPTY, english=ENGLISH)
+        self.assertEqual((result.forgiven, result.errors), ([], 1))
+        self.assertEqual(labelled(result), [("one-text", "", "prema", 1, None, False)])
+
+    def test_an_article_beside_a_joined_word_is_a_word_in_one_text(self):
+        # BG 3.37 #0108: `a bona fide` against `bonafide`. The join awaits review; `a` does not.
         contexts = {"published": context({"before": ["is"], "after": ["teacher"]}),
                     "elevenlabs": context({"before": ["is"], "after": ["teacher"]})}
         result = forgive("a bona fide".split(), ["bonafide"], contexts=contexts,
                          both_right=True, word_list=EMPTY, english=ENGLISH)
-        self.assertEqual([(p.kind, p.settled, p.elevenlabs, p.errors) for p in result.forgiven],
-                         [("joined", "bona fide", "bonafide", 2)])
-        self.assertEqual([(p.sort, p.settled, p.elevenlabs, p.errors)
-                          for p in result.not_recognised], [("one-text", "a", "", 1)])
+        self.assertEqual((result.forgiven, result.errors), ([], 3))
+        self.assertEqual(labelled(result),
+                         [("one-text", "a", "", 1, None, False),
+                          ("joined", "bona fide", "bonafide", 2, None, True)])
 
-    def test_away_from_a_both_fine_stop_nothing_is_forgiven_without_the_list(self):
+    def test_a_different_word_is_charged_and_not_awaiting(self):
         contexts = {"published": context({}), "elevenlabs": context({})}
-        result = forgive(["acaryas"], ["acharyas"], contexts=contexts, both_right=False,
+        result = forgive(["Krsna"], ["Christ"], contexts=contexts, both_right=True,
                          word_list=EMPTY, english=ENGLISH)
-        self.assertEqual((result.errors_import, result.forgiven, result.not_recognised),
-                         (1, [], []))
+        self.assertEqual(labelled(result), [("different", "krsna", "christ", 1, None, False)])
+        self.assertEqual(result.awaiting_errors, 0)
+
+    def test_a_look_alike_the_verse_finder_sees_differently_is_not_awaiting(self):
+        # The scorer accepts `nṛsiṁha / narasimha`-like look-alikes by letters alone; the verse
+        # finder must see both as the same before the word list could take the pair.
+        contexts = {"published": context({}), "elevenlabs": context({})}
+        result = forgive(["jagat"], ["jagad"], contexts=contexts, both_right=True,
+                         word_list=EMPTY, english=ENGLISH)
+        self.assertEqual(labelled(result), [("spelling", "jagat", "jagad", 1, None, False)])
+
+    def test_a_vowel_change_the_verse_finder_sees_as_the_same_is_awaiting(self):
+        # The verse finder drops vowels, so the list could take `bija / beja`; a person decides.
+        contexts = {"published": context({}), "elevenlabs": context({})}
+        result = forgive(["bija"], ["beja"], contexts=contexts, both_right=True,
+                         word_list=EMPTY, english=ENGLISH)
+        self.assertEqual(labelled(result), [("spelling", "bija", "beja", 1, None, True)])
+
+    def test_every_piece_has_a_known_kind_or_label(self):
+        self.assertEqual(KINDS, ("listed", "window"))
+        self.assertEqual(LABELS, ("spelling", "joined", "english", "different", "one-text"))
 
 
-class TheGuardTests(unittest.TestCase):
-    """Where the rule takes two different spellings for one word, an ordinary English word on
-    either side holds the pair: it stays charged, listed as not recognised and marked `held`
-    with the English word, for a reader to judge (Mukul, 9 December 2026)."""
+class TheEnglishLabelTests(unittest.TestCase):
+    """Where a pair looks like one word written two ways and either side holds an ordinary
+    English word, it is labelled `english` with the word named: still charged, so a reader can
+    judge it fast (Mukul, 9 December 2026)."""
 
     QUIET = {"before": ["bhagavan", "prabhu"], "after": ["krishna", "prabhu", "bhagavan"]}
 
-    def pair(self, settled: str, elevenlabs: str, english=ENGLISH):
+    def pair(self, settled: str, elevenlabs: str, english=ENGLISH, both_right=True):
         contexts = {"published": context(self.QUIET), "elevenlabs": context(self.QUIET)}
-        return forgive(settled.split(), elevenlabs.split(), contexts=contexts, both_right=True,
-                       word_list=EMPTY, english=english)
+        return forgive(settled.split(), elevenlabs.split(), contexts=contexts,
+                       both_right=both_right, word_list=EMPTY, english=english)
 
     def window(self, word: str, beside: str, english=ENGLISH):
         # The checked text says `word` at the stop; ElevenLabs wrote nothing there and `beside`
@@ -193,106 +263,94 @@ class TheGuardTests(unittest.TestCase):
         return forgive([word], [], contexts=contexts, both_right=True, word_list=EMPTY,
                        english=english)
 
-    def assertHeld(self, result, sort: str):
-        self.assertEqual(result.forgiven, [])
-        self.assertEqual(sum(p.errors for p in result.not_recognised), result.errors_import)
-        self.assertTrue(result.not_recognised)
-        for piece in result.not_recognised:
-            self.assertEqual(piece.sort, sort)
-            self.assertIsNotNone(piece.held)
-            self.assertIn(piece.held, ENGLISH.words)
-            self.assertEqual(piece.as_row()["held"], piece.held)
-
-    def test_without_the_guard_the_rule_forgives_every_pair_below(self):
+    def test_without_the_list_the_pairs_below_are_labelled_spelling_or_joined(self):
         for settled, elevenlabs in SPELLING_HELD:
-            self.assertEqual([p.kind for p in self.pair(settled, elevenlabs, GUARD_OFF).forgiven],
+            self.assertEqual([p.label for p in self.pair(settled, elevenlabs, GUARD_OFF).charged],
                              ["spelling"], (settled, elevenlabs))
         for settled, elevenlabs in JOINED_HELD:
-            self.assertEqual([p.kind for p in self.pair(settled, elevenlabs, GUARD_OFF).forgiven],
+            self.assertEqual([p.label for p in self.pair(settled, elevenlabs, GUARD_OFF).charged],
                              ["joined"], (settled, elevenlabs))
-        for word, beside in WINDOW_HELD:
-            self.assertEqual([p.kind for p in self.window(word, beside, GUARD_OFF).forgiven],
-                             ["window"], (word, beside))
 
-    def test_an_english_word_holds_a_spelling(self):
-        for settled, elevenlabs in SPELLING_HELD:
+    def test_an_english_word_labels_a_spelling_and_names_the_word(self):
+        for settled, elevenlabs in SPELLING_HELD + JOINED_HELD:
             with self.subTest(pair=(settled, elevenlabs)):
-                self.assertHeld(self.pair(settled, elevenlabs), "spelling")
-        self.assertEqual(self.pair("maya", "may").not_recognised[0].held, "may")
-
-    def test_the_scorer_already_accepts_two_look_alikes_written_with_diacritics(self):
-        # The bake-off scorer forgives a romanisation a reader accepts when the checked word
-        # carries diacritics, so `māyā / may` and `saṅga / sang` charge nothing and never reach
-        # the rule. The scorer is not changed here (rule 4); written plainly, they are held.
-        for marked, english in (("māyā", "may"), ("saṅga", "sang")):
-            self.assertEqual(version_errors([marked], [english]), 0, marked)
-            self.assertTrue(same_spelling(marked, english), marked)
-        self.assertEqual(version_errors(["Veda"], ["bed"]), 1)
-
-    def test_an_english_word_holds_words_joined_or_split(self):
-        for settled, elevenlabs in JOINED_HELD:
-            with self.subTest(pair=(settled, elevenlabs)):
-                self.assertHeld(self.pair(settled, elevenlabs), "joined")
+                result = self.pair(settled, elevenlabs)
+                self.assertEqual(result.forgiven, [])
+                self.assertEqual([p.label for p in result.charged], ["english"])
+                self.assertIn(result.charged[0].english, ENGLISH.words)
+                self.assertEqual(result.errors, result.errors_strict)
+        self.assertEqual(self.pair("maya", "may").charged[0].english, "may")
         # The words written together name the pair, not the article.
-        self.assertEqual(self.pair("a part", "apart").not_recognised[0].held, "apart")
+        self.assertEqual(self.pair("a part", "apart").charged[0].english, "apart")
 
-    def test_an_english_word_holds_a_word_near_one_just_outside_the_stop(self):
-        for word, beside in WINDOW_HELD:
+    def test_the_label_is_given_at_every_stop(self):
+        self.assertEqual([p.label for p in self.pair("then", "than", both_right=False).charged],
+                         ["english"])
+
+    def test_the_label_changes_no_count_and_no_review(self):
+        # The English list only names: the same errors are charged and the same pairs await
+        # review with it and without it.
+        for settled, elevenlabs in SPELLING_HELD + JOINED_HELD + (("cetana", "chetana"),):
+            on, off = self.pair(settled, elevenlabs), self.pair(settled, elevenlabs, GUARD_OFF)
+            self.assertEqual((on.errors, on.awaiting_errors), (off.errors, off.awaiting_errors))
+
+    def test_a_near_english_word_just_outside_the_stop_is_no_window(self):
+        for word, beside in WINDOW_HELD + (("some", "somebody"),):
             with self.subTest(pair=(word, beside)):
-                self.assertHeld(self.window(word, beside), "one-text")
+                for english in (GUARD_OFF, ENGLISH):
+                    result = self.window(word, beside, english)
+                    self.assertEqual((result.forgiven, [p.label for p in result.charged]),
+                                     ([], ["one-text"]))
 
-    def test_an_english_word_holds_a_join_on_the_edge_of_the_stop(self):
-        # The other text joined the stop's word to the word just outside it.
-        self.assertEqual([p.kind for p in self.window("some", "somebody", GUARD_OFF).forgiven],
-                         ["window"])
-        self.assertHeld(self.window("some", "somebody"), "one-text")
+    def test_a_join_on_the_edge_of_the_stop_is_labelled_joined_or_english(self):
         # One text joined a word just before the stop to the stop's word.
         contexts = {"published": context({"before": ["go", "some"], "after": []}),
                     "elevenlabs": context({"before": ["go"], "after": []})}
         joined = forgive(["where"], ["somewhere"], contexts=contexts, both_right=True,
                          word_list=EMPTY, english=GUARD_OFF)
-        self.assertEqual([p.kind for p in joined.forgiven], ["joined"])
+        self.assertEqual([(p.label, p.errors) for p in joined.charged], [("joined", 1)])
         held = forgive(["where"], ["somewhere"], contexts=contexts, both_right=True,
                        word_list=EMPTY, english=ENGLISH)
-        self.assertHeld(held, "joined")
+        # The words written together name the pair: `some where` is `somewhere`. The pair's own
+        # words differ, so the word list could not take it: not awaiting review.
+        self.assertEqual([(p.label, p.english, p.awaiting) for p in held.charged],
+                         [("english", "somewhere", False)])
 
-    def test_the_guard_changes_no_sorting_so_a_held_pair_keeps_its_mark(self):
-        # Cc. Adi 4.256-258 #0204. The rule forgives `mad man / madman` and charges `activities /
-        # activity`. Held, the pair must still be found as held, not swallowed by a looser join
-        # of all five words that nobody would forgive.
+    def test_the_label_changes_no_sorting(self):
+        # Cc. Adi 4.256-258 #0204: `mad man / madman` is found as one pair, not swallowed by a
+        # looser join of all five words.
         result = self.pair("mad man's activities", "madman's activity")
         self.assertEqual(result.forgiven, [])
-        self.assertEqual([(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
-                          for p in result.not_recognised],
-                         [("joined", "mad man", "madman", 2, "madman"),
-                          ("different", "activities", "activity", 1, None)])
+        self.assertEqual(labelled(result),
+                         [("english", "mad man", "madman", 2, "madman", True),
+                          ("different", "activities", "activity", 1, None, False)])
 
     def test_the_same_word_written_just_outside_the_stop_is_still_a_window(self):
         result = self.window("spiritual", "spiritual")
         self.assertEqual([(p.kind, p.settled, p.errors) for p in result.forgiven],
                          [("window", "spiritual", 1)])
-        self.assertEqual(result.not_recognised, [])
+        self.assertEqual(result.charged, [])
 
-    def test_pairs_with_no_english_word_stay_forgiven(self):
-        self.assertEqual([(p.kind, p.errors) for p in self.pair("cetana", "chetana").forgiven],
+    def test_pairs_with_no_english_word_keep_their_label(self):
+        self.assertEqual([(p.label, p.errors) for p in self.pair("cetana", "chetana").charged],
                          [("spelling", 1)])
-        self.assertEqual([(p.kind, p.errors) for p in
-                          self.pair("tamo guna", "tamagun").forgiven], [("joined", 2)])
+        self.assertEqual([(p.label, p.errors) for p in
+                          self.pair("tamo guna", "tamagun").charged], [("joined", 2)])
         self.assertEqual([(p.kind, p.elevenlabs) for p in self.window("prema", "prema").forgiven],
                          [("window", "")])
-        self.assertTrue(all(p.held is None for p in self.pair("bija", "beja").not_recognised))
+        self.assertTrue(all(p.english is None for p in self.pair("bija", "beja").charged))
 
-    def test_a_held_pair_is_marked_and_an_unheld_one_is_not(self):
-        held = self.pair("then", "than").not_recognised[0].as_row()
-        self.assertEqual(held, {"sort": "spelling", "settled": "then", "elevenlabs": "than",
-                                "errors": 1, "held": "then"})
-        plain = self.pair("bija", "beja").not_recognised[0].as_row()
-        self.assertIsNone(plain["held"])
-        self.assertNotIn("held", self.pair("cetana", "chetana").forgiven[0].as_row())
+    def test_a_charged_piece_carries_its_label_english_word_and_review(self):
+        self.assertEqual(self.pair("then", "than").charged[0].as_row(),
+                         {"label": "english", "settled": "then", "elevenlabs": "than",
+                          "errors": 1, "english": "then", "awaiting": True})
+        self.assertEqual(self.pair("bija", "beja").charged[0].as_row(),
+                         {"label": "spelling", "settled": "bija", "elevenlabs": "beja",
+                          "errors": 1, "english": None, "awaiting": True})
+        self.assertEqual(self.window("prema", "prema").forgiven[0].as_row(),
+                         {"kind": "window", "settled": "prema", "elevenlabs": "", "errors": 1})
 
     def test_a_stop_without_an_english_list_is_refused(self):
-        # At every stop now: the guard also charges back what the scorer's allowance accepts
-        # (`TheScorersAllowanceTests`), so no stop can be counted without the list.
         contexts = {"published": context({}), "elevenlabs": context({})}
         for both_right in (True, False):
             with self.assertRaisesRegex(ValueError, "English"):
@@ -300,12 +358,10 @@ class TheGuardTests(unittest.TestCase):
                         word_list=EMPTY, english=None)
 
 
-class TheScorersAllowanceTests(unittest.TestCase):
-    """The bake-off scorer accepts a romanisation a reader would recognise when the checked word
-    carries diacritics, so `Rāma / ram` charges nothing and never reaches the rule. Where the word
-    ElevenLabs wrote is an ordinary English word, the review figures charge it back, at every
-    stop, listed as not recognised with the sort `romanisation` and held by the English word
-    (Mukul, 9 December 2026). The scorer itself is not changed, so no bake-off figure moves."""
+class TheAllowanceIsGoneTests(unittest.TestCase):
+    """What the bake-off scorer's allowance accepted (`Rāma / ram`, `Kṛṣṇa / Krishna`) is
+    charged in the review figures like any other difference, and sorted (Mukul, 9 December 2026,
+    evening). The scorer itself is not changed."""
 
     ROMANISED = EnglishWords.of({"ram", "gun", "three", "ray", "man", "sat", "may"},
                                 source="the allowance's tests")
@@ -317,48 +373,35 @@ class TheScorersAllowanceTests(unittest.TestCase):
         return forgive(settled, elevenlabs, contexts=contexts, both_right=both_right,
                        word_list=word_list, english=english or self.ROMANISED)
 
-    def test_an_english_word_the_scorer_accepts_is_charged_back_at_every_stop(self):
+    def test_an_english_word_the_scorer_accepted_is_charged_and_labelled(self):
         for both_right in (False, True):
             with self.subTest(both_right=both_right):
+                self.assertEqual(version_errors(["Rāma"], ["ram"]), 0)
                 result = self.stop(["Rāma"], ["ram"], both_right=both_right)
-                self.assertEqual(result.errors_import, 0)
-                self.assertEqual((result.errors, result.charged_back), (1, 1))
-                self.assertEqual(result.forgiven, [])
-                self.assertEqual([p.as_row() for p in result.not_recognised],
-                                 [{"sort": "romanisation", "settled": "rama", "elevenlabs": "ram",
-                                   "errors": 1, "held": "ram"}])
+                self.assertEqual((result.errors_strict, result.errors), (1, 1))
+                self.assertEqual(labelled(result), [("english", "rama", "ram", 1, "ram", True)])
 
-    def test_each_word_charged_back_is_one_error(self):
+    def test_each_word_is_one_error(self):
         result = self.stop(["Rāma", "guṇa"], ["ram", "gun"])
-        self.assertEqual((result.errors_import, result.errors, result.charged_back), (0, 2, 2))
-        self.assertEqual([(p.settled, p.elevenlabs, p.held) for p in result.not_recognised],
+        self.assertEqual(result.errors, 2)
+        self.assertEqual([(p.settled, p.elevenlabs, p.english) for p in result.charged],
                          [("rama", "ram", "ram"), ("guna", "gun", "gun")])
-        # A word split by a hyphen is two tokens; only the English one is charged back.
-        result = self.stop(["tri-tāpa"], ["three", "tapa"])
-        self.assertEqual((result.errors, result.charged_back), (1, 1))
-        self.assertEqual(result.not_recognised[0].held, "three")
 
-    def test_a_romanisation_that_is_no_english_word_stays_accepted(self):
+    def test_a_romanisation_that_is_no_english_word_is_charged_too(self):
         result = self.stop(["Rāma", "Kṛṣṇa"], ["ram", "Krishna"])
-        self.assertEqual((result.errors_import, result.errors, result.charged_back), (0, 1, 1))
-        self.assertEqual([p.settled for p in result.not_recognised], ["rama"])
-        self.assertEqual(self.stop(["Kṛṣṇa"], ["Krishna"]).errors, 0)
+        self.assertEqual(result.errors, 2)
+        self.assertEqual([(p.label, p.settled) for p in result.charged],
+                         [("english", "rama"), ("spelling", "krsna")])
 
-    def test_the_rule_forgives_beside_a_word_charged_back(self):
-        # The import charges `cetana / chetana` 1, the rule forgives it, and `Rāma / ram` is
-        # charged back: what the figure charges is the import's count, less what was forgiven,
-        # plus what was charged back.
-        result = self.stop(["Rāma", "cetana"], ["ram", "chetana"], both_right=True)
-        self.assertEqual(result.errors_import, 1)
-        self.assertEqual([(p.kind, p.errors) for p in result.forgiven], [("spelling", 1)])
-        self.assertEqual((result.charged_back, result.errors), (1, 1))
-        self.assertEqual([p.sort for p in result.not_recognised], ["romanisation"])
-
-    def test_a_pair_on_the_word_list_is_not_charged_back(self):
-        # A person accepted it as one word (rule 5), and the list forgives at every stop.
-        listed = word_list_of(("rāma", "ram"))
-        result = self.stop(["Rāma"], ["ram"], word_list=listed)
-        self.assertEqual((result.errors, result.charged_back, result.not_recognised), (0, 0, []))
+    def test_a_pair_on_the_word_list_is_forgiven_at_every_stop(self):
+        # A person accepted it as one word (rule 5): the only forgiveness besides a window.
+        listed = word_list_of(("rāma", "ram"), ("kṛṣṇa", "krishna"))
+        for both_right in (False, True):
+            result = self.stop(["Rāma", "Kṛṣṇa"], ["ram", "Krishna"], word_list=listed,
+                               both_right=both_right)
+            self.assertEqual((result.errors, result.charged), (0, []))
+            self.assertEqual([(p.kind, p.settled, p.elevenlabs) for p in result.forgiven],
+                             [("listed", "rama", "ram"), ("listed", "krsna", "krishna")])
 
     def test_the_real_list_holds_the_english_words_the_scorer_accepted(self):
         # The import's count over the 7 December export accepts these for a word with
@@ -367,7 +410,8 @@ class TheScorersAllowanceTests(unittest.TestCase):
         english = read_english_words(REAL)
         for word in ("gun", "three", "ray", "man", "ram", "sat"):
             self.assertIn(word, english.words, word)
-        self.assertEqual(self.stop(["māna"], ["man"], english=english).charged_back, 1)
+        self.assertEqual([p.label for p in self.stop(["māna"], ["man"], english=english).charged],
+                         ["english"])
 
 
 class TheEnglishListTests(unittest.TestCase):
@@ -425,34 +469,47 @@ class TheEnglishListTests(unittest.TestCase):
 
 REAL = REPO / "data/review/english-words/source.json"
 
-# What the real English list holds on the read stops: {stop id: [(sort, settled, ElevenLabs,
-# errors, English word)]}. Each was forgiven with the guard off. #0204 is in the rest.
-HELD_IN_READINGS = {
-    "arrival-address-from-usa#0143": [("spelling", "jaya", "jay", 1, "jay")],
-    "bg-3-37-the-duty-of-a-hu#0465": [("joined", "girl friend", "girlfriend", 2, "girlfriend")],
-    "bg-3-37-the-duty-of-a-hu#0488": [("joined", "moho yam", "mohayam", 2, "yam")],
-    "bg-3-37-the-duty-of-a-hu#0506": [("one-text", "rama", "", 1, "ram")],
-    "cc-adi-lila-3-19-21-gopi#0712": [("spelling", "ta", "to", 1, "to")],
-    "cc-adi-lila-4-231-233-un#0007": [("joined", "post graduate", "postgraduate", 2,
-                                       "postgraduate")],
-    "cc-adi-lila-4-256-258-kr#0167": [("joined", "mad man", "madman", 2, "madman")],
-    "cc-adi-lila-4-256-258-kr#0204": [("joined", "mad man", "madman", 2, "madman")],
-    "cc-adi-lila-4-256-258-kr#0228": [("joined", "mad man", "madman", 2, "madman")],
-    "cc-adi-lila-7-114-why-lo#0215": [("joined", "haya", "ha i", 2, "ha")],
-    "cc-adi-lila-7-114-why-lo#0239": [("joined", "upto", "up to", 2, "up")],
-    "cc-adi-lila-9-46-a-true-#0196": [("spelling", "labe", "lobe", 1, "lobe")],
-    "cc-adi-lila-9-46-a-true-#0199": [("spelling", "dibe", "dive", 1, "dive")],
-    "cc-adi-lila-9-46-a-true-#0224": [("joined", "any more", "anymore", 2, "more")],
-    "cc-adi-lila-9-46-a-true-#0559": [("joined", "ho bo", "habo", 2, "hobo")],
-}
-
-
-# What the scorer's allowance accepted at the read stops for an ordinary English word, charged
-# back by the guard (`TheScorersAllowanceTests`). The third is a stop of the rest, sent back.
-CHARGED_BACK_IN_READINGS = {
-    "bg-3-37-the-duty-of-a-hu#0229": [("romanisation", "guna", "gun", 1, "gun")],
-    "bg-3-37-the-duty-of-a-hu#0320": [("romanisation", "tri", "three", 1, "three")],
-    "cc-adi-lila-9-46-a-true-#0216": [("romanisation", "bajars", "bazaars", 1, "bazaars")],
+# What the real English list labels `english` on the read stops, among the pairs that look like
+# one word: {stop id: [(settled, ElevenLabs, errors, English word)]}.
+ENGLISH_IN_READINGS = {
+    # Held by the guard in tables 0.4: what it would have forgiven but for the English word.
+    # (#0215 charged 2 there because the window `sarva` was taken out first; it is no window now,
+    # see WINDOW_DIFFERENCES, so the pair accounts for 1.)
+    "arrival-address-from-usa#0143": [("jaya", "jay", 1, "jay")],
+    "bg-3-37-the-duty-of-a-hu#0465": [("girl friend", "girlfriend", 2, "girlfriend")],
+    "bg-3-37-the-duty-of-a-hu#0488": [("moho yam", "mohayam", 2, "yam")],
+    "cc-adi-lila-3-19-21-gopi#0712": [("ta", "to", 1, "to")],
+    "cc-adi-lila-4-231-233-un#0007": [("post graduate", "postgraduate", 2, "postgraduate")],
+    "cc-adi-lila-4-256-258-kr#0167": [("mad man", "madman", 2, "madman")],
+    "cc-adi-lila-4-256-258-kr#0204": [("mad man", "madman", 2, "madman")],
+    "cc-adi-lila-4-256-258-kr#0228": [("mad man", "madman", 2, "madman")],
+    "cc-adi-lila-7-114-why-lo#0215": [("haya", "ha i", 1, "ha")],
+    "cc-adi-lila-7-114-why-lo#0239": [("upto", "up to", 2, "up")],
+    "cc-adi-lila-9-46-a-true-#0196": [("labe", "lobe", 1, "lobe")],
+    "cc-adi-lila-9-46-a-true-#0199": [("dibe", "dive", 1, "dive")],
+    "cc-adi-lila-9-46-a-true-#0224": [("any more", "anymore", 2, "more")],
+    "cc-adi-lila-9-46-a-true-#0559": [("ho bo", "habo", 2, "hobo")],
+    # Accepted by the scorer's allowance, charged back in tables 0.4 (`bajars / bazaars` is at a
+    # stop of the rest, sent back).
+    "bg-3-37-the-duty-of-a-hu#0229": [("guna", "gun", 1, "gun")],
+    "bg-3-37-the-duty-of-a-hu#0320": [("tri", "three", 1, "three")],
+    "cc-adi-lila-9-46-a-true-#0216": [("bajars", "bazaars", 1, "bazaars")],
+    # Look-alikes tables 0.4 already charged, which its guard did not reach: the label now names
+    # an English word wherever a pair looks like one word. Four are at stops the reading kept.
+    "bg-3-37-the-duty-of-a-hu#0238": [("alright", "all right", 2, "right")],
+    "bg-3-37-the-duty-of-a-hu#0239": [("alright", "all right", 2, "right")],
+    "cc-adi-lila-4-256-258-kr#0030": [("jagat guru", "jagadguru", 2, "guru")],
+    "cc-adi-lila-4-256-258-kr#0035": [("jagat guru", "jagadguru", 2, "guru")],
+    "evening-darshan-about-bh#0005": [("guesthouse", "guest house", 2, "guest")],
+    "arrival-class-only-a-dea#0338": [("prapana", "to prapanna", 2, "to")],
+    "arrival-class-only-a-dea#0782": [("raja niti", "of rajneeti", 2, "of")],
+    "bg-3-37-the-duty-of-a-hu#0014": [("later", "latter", 1, "later")],
+    "bg-3-37-the-duty-of-a-hu#0223": [("beasts", "beast", 1, "beasts")],
+    "bg-3-37-the-duty-of-a-hu#0255": [("intelligence", "intelligences", 1, "intelligence")],
+    "bg-3-37-the-duty-of-a-hu#0440": [("economics", "economic", 1, "economics")],
+    "bg-3-37-the-duty-of-a-hu#0526": [("blasphemes", "blasphemies", 1, "blasphemes")],
+    "cc-adi-lila-3-19-21-gopi#0419": [("instructions", "instruction", 1, "instructions")],
+    "cc-adi-lila-9-46-a-true-#0198": [("laying", "lying", 1, "laying")],
 }
 
 
@@ -464,7 +521,7 @@ class TheRealEnglishListTests(unittest.TestCase):
     def setUpClass(cls):
         cls.english = read_english_words(REAL)
 
-    def test_it_holds_every_english_word_of_the_guard_s_tests(self):
+    def test_it_holds_every_english_word_of_the_label_s_tests(self):
         self.assertEqual(sorted(ENGLISH.words - self.english.words), [])
         for settled, elevenlabs in SPELLING_HELD + JOINED_HELD + WINDOW_HELD:
             self.assertIsNotNone(self.english.guard(settled.lower(), elevenlabs.lower()),
@@ -474,11 +531,13 @@ class TheRealEnglishListTests(unittest.TestCase):
         # Mukul asked which: of those named, size 35 holds guru, yoga and jay; karma, mantra,
         # dharma and swami come in at size 50.
         for word in ("guna", "maya", "karma", "raja", "rama", "katha", "veda", "sena", "sanga",
-                     "cetana", "chetana", "tamo", "tamagun", "prema", "mantra", "dharma"):
+                     "cetana", "chetana", "tamo", "tamagun", "prema", "mantra", "dharma",
+                     "krishna", "chaitanya", "vishnu", "acharya", "goswami"):
             self.assertNotIn(word, self.english.words, word)
         for word in ("guru", "yoga", "jay"):
             self.assertIn(word, self.english.words, word)
-        for settled, elevenlabs in (("cetana", "chetana"), ("tamo guna", "tamagun")):
+        for settled, elevenlabs in (("cetana", "chetana"), ("tamo guna", "tamagun"),
+                                    ("krsna", "krishna")):
             self.assertIsNone(self.english.guard(settled, elevenlabs))
 
     def test_it_names_its_source_licence_and_keeps_the_whole_notice(self):
@@ -492,7 +551,7 @@ class TheRealEnglishListTests(unittest.TestCase):
             self.assertIn(holder, notice)
 
 
-class TheGuardOnTheReadingsTests(unittest.TestCase):
+class TheEnglishLabelOnTheReadingsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         english = read_english_words(REAL)
@@ -500,28 +559,54 @@ class TheGuardOnTheReadingsTests(unittest.TestCase):
         cls.off = {r["id"]: run(r) for r in cls.readings}
         cls.on = {r["id"]: run(r, english=english) for r in cls.readings}
 
-    def held(self, charged_back: bool) -> dict:
-        found = {rid: [(p.sort, p.settled, p.elevenlabs, p.errors, p.held)
-                       for p in result.not_recognised
-                       if p.held and (p.sort == "romanisation") == charged_back]
+    def test_what_the_english_list_labels_on_the_read_stops(self):
+        found = {rid: [(p.settled, p.elevenlabs, p.errors, p.english)
+                       for p in result.charged if p.label == "english"]
                  for rid, result in self.on.items()}
-        return {rid: pieces for rid, pieces in found.items() if pieces}
+        self.assertEqual({rid: pieces for rid, pieces in found.items() if pieces},
+                         ENGLISH_IN_READINGS)
 
-    def test_what_the_english_list_holds_on_the_read_stops(self):
-        self.assertEqual(self.held(charged_back=False), HELD_IN_READINGS)
-
-    def test_what_the_english_list_charges_back_on_the_read_stops(self):
-        self.assertEqual(self.held(charged_back=True), CHARGED_BACK_IN_READINGS)
-
-    def test_the_guard_only_moves_forgiven_errors_to_held_ones(self):
+    def test_the_label_moves_no_error_and_no_review(self):
         for reading in self.readings:
             off, on = self.off[reading["id"]], self.on[reading["id"]]
-            self.assertEqual(on.errors_import, off.errors_import)
-            lost = sum(p.errors for p in off.forgiven) - sum(p.errors for p in on.forgiven)
-            self.assertEqual(lost, sum(p.errors for p in on.not_recognised
-                                       if p.held and p.sort != "romanisation"), reading["id"])
-            # What the figure charges grows by what was held and what was charged back.
-            self.assertEqual(on.errors - off.errors, lost + on.charged_back, reading["id"])
+            self.assertEqual((on.errors, on.awaiting_errors, on.forgiven),
+                             (off.errors, off.awaiting_errors, off.forgiven), reading["id"])
+            self.assertEqual([(p.settled, p.elevenlabs, p.errors) for p in on.charged],
+                             [(p.settled, p.elevenlabs, p.errors) for p in off.charged])
+
+
+# Stops the reading kept where what awaits review is not what the reading took for the same
+# word: {stop id: (awaiting, the reading's spellings and joined words, why)}.
+DIFFERENCES = {
+    # The reading took `amsa haite / ansha hoite` as one pair the verse finder does not see as
+    # the same; the sorter takes the two words apart, and `haite / hoite` it sees as the same.
+    "cc-adi-lila-3-19-21-gopi#0799": (1, 0, "haite / hoite awaits review on its own; amsa / "
+                                            "ansha does not"),
+    # A join across the stop's edge: ElevenLabs joined `mrga`, just before the stop, to `mada`.
+    # Charged and labelled joined, but the pair's own words differ, so the word list could not
+    # take it. Fixing the stop edges (rule 6's later step) is what would remove it.
+    "cc-adi-lila-4-231-233-un#0280": (0, 1, "mada / mrgamada: joined across the stop's edge"),
+}
+
+# Windows the reading found at the stops it kept that are not forgiven now, because only the
+# identical word just outside the stop is a window.
+# {stop id: (windows forgiven, the reading's windows, why)}.
+WINDOW_DIFFERENCES = {
+    "arrival-class-only-a-dea#0284": (0, 1, "janasya is found just outside the stop, but taking "
+                                            "it out lowers no charge: its block is three checked "
+                                            "words against three, and the strict count charges "
+                                            "three either way"),
+    "bg-3-37-the-duty-of-a-hu#0506": (0, 1, "ElevenLabs's `Ram` just after the stop is not the "
+                                            "identical word"),
+    "cc-adi-lila-3-19-21-gopi#0540": (2, 4, "nama and prema are windows; the reading also put "
+                                            "pracara / prachar's two errors down to the window, "
+                                            "and the sorter charges it as a spelling, awaiting "
+                                            "review"),
+    "cc-adi-lila-7-114-why-lo#0078": (0, 1, "bhasya: in neither text's edge more often than in "
+                                            "its own (as in tables 0.4)"),
+    "cc-adi-lila-7-114-why-lo#0215": (0, 1, "ElevenLabs wrote `sarvanasha` just after the stop, "
+                                            "joined to the next word: not the identical word"),
+}
 
 
 class TheReadingsTests(unittest.TestCase):
@@ -536,78 +621,105 @@ class TheReadingsTests(unittest.TestCase):
         self.assertEqual(Counter(r["language"] for r in rest), {"english": 38, "sanskrit": 18})
         self.assertEqual(sum(n for r in rest for kind, n, _ in r["labels"] if kind in REST), 74)
 
-    def test_every_error_the_import_charges_is_either_forgiven_or_listed(self):
+    def test_every_error_the_strict_count_charges_is_forgiven_or_labelled(self):
         for reading in self.readings:
             result = self.results[reading["id"]]
-            self.assertEqual(result.errors_import, reading["el_errors"], reading["id"])
-            self.assertEqual(result.errors_import,
-                             version_errors(reading["settled"].split(),
-                                            reading["elevenlabs"].split()))
-            self.assertEqual(sum(p.errors for p in result.forgiven + result.not_recognised),
-                             reading["el_errors"], reading["id"])
+            settled, written = reading["settled"].split(), reading["elevenlabs"].split()
+            # The reading's count is the import's; the strict count adds what the scorer's
+            # allowance accepted.
+            self.assertEqual(version_errors(settled, written), reading["el_errors"], reading["id"])
+            self.assertEqual(result.errors_strict, strict_errors(settled, written))
+            self.assertGreaterEqual(result.errors_strict, reading["el_errors"], reading["id"])
+            self.assertEqual(sum(p.errors for p in result.forgiven + result.charged),
+                             result.errors_strict, reading["id"])
             self.assertTrue(all(p.kind in KINDS for p in result.forgiven))
-            self.assertTrue(all(p.sort in SORTS for p in result.not_recognised))
+            self.assertTrue(all(p.label in LABELS for p in result.charged))
+            self.assertTrue(all(p.label in LOOK_ALIKE for p in result.charged if p.awaiting))
 
     def test_the_74_errors_of_the_rest_are_not_forgiven_but_at_one_named_stop(self):
         for reading in self.readings:
             if not reading["rest"]:
                 continue
             result, safe = self.results[reading["id"]], read_safe(reading)
-            mine = Counter()
-            for piece in result.forgiven:
-                mine["window" if piece.kind == "window" else "spelling_joined"] += piece.errors
+            self.assertTrue(all(p.kind == "window" for p in result.forgiven), reading["id"])
+            windows = sum(p.errors for p in result.forgiven)
             if reading["id"] in REST_DIFFERENCES:
-                self.assertEqual((mine["window"], safe["window"]),
+                self.assertEqual((windows, safe["window"]),
                                  (REST_DIFFERENCES[reading["id"]][0], 0), reading["id"])
             else:
-                self.assertLessEqual(mine["window"], safe["window"], reading["id"])
-            self.assertLessEqual(mine["spelling_joined"], safe["spelling_joined"], reading["id"])
+                self.assertLessEqual(windows, safe["window"], reading["id"])
             for kind, _, text in reading["labels"]:
                 if kind in ("form", "different"):
                     for pair in text.split(";"):
                         a, b = pair.strip().split(" / ")
                         self.assertFalse(same_spelling(a, b), (reading["id"], a, b))
 
-    def test_the_rule_recognises_what_the_reading_kept(self):
+    def test_what_the_reading_took_for_one_word_awaits_review(self):
+        for reading in self.readings:
+            if reading["rest"]:
+                continue
+            result = self.results[reading["id"]]
+            mine = sum(p.errors for p in result.charged if p.awaiting)
+            theirs = read_safe(reading)["spelling_joined"]
+            expected = DIFFERENCES.get(reading["id"])
+            if expected is None:
+                self.assertGreaterEqual(mine, theirs, (reading["id"], result))
+            else:
+                self.assertEqual((mine, theirs), expected[:2], reading["id"])
+
+    def test_the_windows_at_the_stops_the_reading_kept(self):
         for reading in self.readings:
             if reading["rest"]:
                 continue
             mine = sum(p.errors for p in self.results[reading["id"]].forgiven)
-            theirs = sum(read_safe(reading).values())
-            expected = DIFFERENCES.get(reading["id"])
+            theirs = read_safe(reading)["window"]
+            expected = WINDOW_DIFFERENCES.get(reading["id"])
             if expected is None:
-                self.assertEqual(mine, theirs, (reading["id"], self.results[reading["id"]]))
+                self.assertEqual(mine, theirs, reading["id"])
             else:
                 self.assertEqual((mine, theirs), expected[:2], reading["id"])
 
+    def test_the_totals_at_the_stops_the_reading_kept(self):
+        # The reading's count is the import's: English 105, Sanskrit 89, Bengali 5 errors. With no
+        # scorer allowance the strict count is 105, 138 and 7. Windows forgive the reading's 8,
+        # 44 and 3 less the named differences: 7, 39 and 3. Of what stays charged, 83, 78 and 2
+        # errors await review; the rest is vowel changes and other look-alikes the verse finder
+        # sees differently, different words and words in one text only.
+        totals = {key: Counter() for key in ("import", "strict", "window", "awaiting",
+                                             "charged")}
+        for reading in self.readings:
+            if reading["rest"]:
+                continue
+            result, language = self.results[reading["id"]], reading["language"]
+            totals["import"][language] += reading["el_errors"]
+            totals["strict"][language] += result.errors_strict
+            totals["window"][language] += result.forgiven_errors
+            totals["awaiting"][language] += result.awaiting_errors
+            totals["charged"][language] += result.errors
+        self.assertEqual(totals["import"], {"english": 105, "sanskrit": 89, "bengali": 5})
+        self.assertEqual(totals["strict"], {"english": 105, "sanskrit": 138, "bengali": 7})
+        self.assertEqual(totals["window"], {"english": 8 - 1, "sanskrit": 44 - 5, "bengali": 3})
+        self.assertEqual(totals["awaiting"], {"english": 83, "sanskrit": 78, "bengali": 2})
+        self.assertEqual(totals["charged"], {"english": 98, "sanskrit": 99, "bengali": 4})
+        lost = sum(theirs - mine for mine, theirs, _ in WINDOW_DIFFERENCES.values())
+        self.assertEqual(lost, 6)
+
     def test_every_named_difference_is_a_stop_of_its_kind(self):
-        # Whether each is still a difference is checked above, stop by stop.
         kept = {reading["id"] for reading in self.readings if not reading["rest"]}
         rest = {reading["id"] for reading in self.readings if reading["rest"]}
-        self.assertLessEqual(set(DIFFERENCES), kept)
+        self.assertLessEqual(set(DIFFERENCES) | set(WINDOW_DIFFERENCES), kept)
         self.assertLessEqual(set(REST_DIFFERENCES), rest)
 
-    def test_what_stays_charged_at_the_stops_the_reading_kept(self):
-        # Rule 3: the 30 errors read as not recognised (English 14, Sanskrit 15, Bengali 1), and
-        # the six named differences.
-        listed = Counter()
-        for reading in self.readings:
-            if not reading["rest"]:
-                listed[reading["language"]] += sum(
-                    p.errors for p in self.results[reading["id"]].not_recognised)
-        self.assertEqual(listed, {"english": 14 + 4 + 1, "sanskrit": 15 + 1 - 1 + 1,
-                                  "bengali": 1})
 
-    def test_the_window_errors_at_the_stops_the_reading_kept(self):
-        # Rule 6. The reading found English 8, Sanskrit 44 and Bengali 3 there. At Cc. Adi
-        # 3.19-21 #0540 the rule forgives `pracara / prachar` (2) as a spelling, which the reading
-        # put down to the window; #0078 is the one it does not find.
-        windows = Counter()
-        for reading in self.readings:
-            if not reading["rest"]:
-                windows[reading["language"]] += sum(
-                    p.errors for p in self.results[reading["id"]].forgiven if p.kind == "window")
-        self.assertEqual(windows, {"english": 8, "sanskrit": 44 - 2 - 1, "bengali": 3})
+# Stops of the rest where a window is forgiven that the reading charged:
+# {stop id: (windows forgiven, why)}. Every stop of the rest goes back to its reviewer (rule 7),
+# so these move no figure; they are kept here so the windows' reach stays visible.
+REST_DIFFERENCES = {
+    # ElevenLabs wrote `krupa, the mercy is ahetuki`; the published text has `The mercy` two
+    # words after the stop. The window takes them for words written just outside it; the reading
+    # took them for ElevenLabs's own words.
+    "arrival-address-from-usa#0065": (2, "the mercy: in the published text just after the stop"),
+}
 
 
 class TheWordListTests(unittest.TestCase):
@@ -657,6 +769,43 @@ class TheWordListTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "version"):
             read_word_list(self.write({"schema": "forgiven-words/1", "entries": [],
                                        "removed": []}))
+
+    def test_an_english_word_in_an_entry_gives_a_warning_and_the_entry_stays(self):
+        # A person accepted it, so the list takes it; the warning goes into the manifest.
+        listed = read_word_list(self.write({"schema": "forgiven-words/1", "version": 1,
+                                            "entries": [self.entry("rama", "ram"),
+                                                        self.entry("cetana", "chetana")],
+                                            "removed": []}),
+                                english=EnglishWords.of({"ram"}, source="a test"))
+        self.assertTrue(listed.accepts("rama", "ram"))
+        self.assertEqual(len(listed.warnings), 1)
+        self.assertIn("ram", listed.warnings[0])
+        self.assertEqual(listed.manifest()["warnings"], list(listed.warnings))
+
+    def test_without_the_english_list_no_warning_is_looked_for_and_the_manifest_says_so(self):
+        listed = read_word_list(self.write({"schema": "forgiven-words/1", "version": 1,
+                                            "entries": [self.entry("rama", "ram")],
+                                            "removed": []}))
+        self.assertEqual(listed.warnings, ())
+        self.assertFalse(listed.manifest()["english_checked"])
+
+    def test_a_word_in_only_one_lecture_may_be_accepted(self):
+        # Rule 5's condition 3 (the word appears in at least 2 of the 100 published lectures) is
+        # dropped: a person reviews every pair (Mukul, 9 December 2026, evening). The loader
+        # never needs the published lectures.
+        listed = read_word_list(self.write({"schema": "forgiven-words/1", "version": 1,
+                                            "entries": [self.entry("vikacita", "vikachita")],
+                                            "removed": []}))
+        self.assertTrue(listed.accepts("vikacita", "vikachita"))
+
+    def test_the_real_list_is_empty_and_names_its_version(self):
+        listed = read_word_list(REPO / "data/review/forgiven-words.json",
+                                english=read_english_words(REAL))
+        self.assertEqual((listed.entries, listed.warnings), ((), ()))
+        self.assertEqual(listed.version, 2)
+        about = json.loads((REPO / "data/review/forgiven-words.json")
+                           .read_text(encoding="utf-8"))["about"]
+        self.assertNotIn("2 of the 100", about)
 
 
 if __name__ == "__main__":

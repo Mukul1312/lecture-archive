@@ -1,7 +1,7 @@
 {
  "schema": "forgiven-words/1",
- "version": 1,
- "about": "Spellings of one word accepted as the same, forgiven at every stop of the review figures and labelled `listed` (plan of 29 November 2026, section 2l, rules 4 and 5). The bake-off scorer does not read this list. An entry goes on only if the verse finder (scripts.verse_match.skeleton) sees its spellings as the same, neither is an ordinary English word, the word appears in at least 2 of the 100 published lectures, and a supervisor or the owner accepts it: each entry records `accepted_by` (a role or reviewer id, never a real name: the repository is public), `accepted_on` and `evidence`, and a removal goes to `removed` the same way. Raise `version` with every change; each set of tables names the version it used. Version 1 is empty: the entries are a later step.",
+ "version": 2,
+ "about": "Spellings of one word accepted as the same, forgiven at every stop of the review figures and labelled `listed`: the only forgiveness besides an identical word just outside a 'both fine' stop (strict first, plan of 29 November 2026, section 2s, Mukul, 9 December 2026). The bake-off scorer does not read this list. An entry goes on only if the verse finder (scripts.verse_match.skeleton) sees its spellings as the same, and a person accepts it: each entry records `accepted_by` (a role or reviewer id, never a real name: the repository is public), `accepted_on` and `evidence`, and a removal goes to `removed` the same way. An entry holding an ordinary English word (data/review/english-words/) gives a warning in the tables' manifest, and the person decides. A word need not appear in more than one lecture: a person reviews every pair. Raise `version` with every change; each set of tables names the version it used. Version 2 is empty, as version 1 was: the entries come from the first review round of the pairs awaiting review.",
  "entries": [],
  "removed": []
 }

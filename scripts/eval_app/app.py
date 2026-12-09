@@ -3,8 +3,12 @@
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app                 # the newest tables
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval/<export>
     .venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8060
-    .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval-tables-0.2/2026-12-07T161906Z
-                                                                          # tables 0.2, kept (plan 2l)
+    .venv-eval/Scripts/python.exe -m scripts.eval_app.app data/reference/review/eval-tables-0.3/2026-12-07T161906Z
+                                                                          # tables 0.3, kept (plan 2s)
+
+Tables 0.5 count strict first (plan 2s): every figure, the headline included, carries what
+awaits review beside it (errors, distinct pairs, and the lowest the figure could go with every
+pair accepted), and no page shows a figure without that line.
 
 Runs in `.venv-eval`, which holds Dash. It reads one tables folder, the `estimate.json` beside it
 and the stops' clips, and writes nothing. It listens on 127.0.0.1; every script and stylesheet
@@ -282,7 +286,10 @@ def build(tables, checked: int):
             html.Div([html.H1(finding),
                       html.P(f"Against what the lecturer said, counted over the words a person "
                              f"heard. {page['claim']} Each language has its own figure; none is "
-                             "combined.", className="lede")], className="page-head"),
+                             "combined.", className="lede"),
+                      # Plain: the tiles below explain "awaiting review" where it is a label.
+                      html.P(page["awaiting_line"], className="lede awaiting-line")],
+                     className="page-head"),
             html.Div([figure_tile(figure) for figure in page["figures"]], className="tiles"),
             html.Div([
                 panel("Each figure with its interval, and every lecture's own rate",
@@ -292,6 +299,8 @@ def build(tables, checked: int):
                                      "(100 words or more)"]),
                           html.Span([html.Span(className="key bar"), "95% interval"]),
                           html.Span([html.Span(className="key dot"), "the figure"]),
+                          html.Span([html.Span(className="key ring"), "lowest, every pair "
+                                     "awaiting review accepted"]),
                       ], className="legend"),
                       note="One axis for all three. Hover a dot for its lecture."),
                 panel("Where each language's words went",
@@ -305,7 +314,8 @@ def build(tables, checked: int):
                 panel("Languages with counts and no rate", table(
                     page["others"], "others",
                     [("language", "Language"), ("errors", "Errors"), ("words", "Words"),
-                     ("lectures", "Lectures"), ("why_no_rate", "Why no rate")], wrap=True),
+                     ("lectures", "Lectures"), ("awaiting_review", "Awaiting review"),
+                     ("why_no_rate", "Why no rate")], wrap=True),
                       wide=True),
             ], className="grid-1"),
             html.Div([
@@ -347,6 +357,7 @@ def build(tables, checked: int):
             *value,
             html.Div(f"{figure['errors']:,} errors in {figure['words']:,} words, "
                      f"{figure['lectures']} lectures", className="tile-count"),
+            awaiting_block(figure["awaiting"]),
             *forgiven_lines(figure),
             html.Div([html.Div(className="meter-fill",
                                style={"width": f"{share}%", "background": colour(language)})],
@@ -357,13 +368,13 @@ def build(tables, checked: int):
                      className="tile-small"),
             html.Dl([
                 html.Dt(tip("Whole lectures only")),
-                html.Dd(f"{whole['rate']} ({whole['lectures']})" if whole["rate"]
-                        else "no rate"),
+                html.Dd([f"{whole['rate']} ({whole['lectures']})" if whole["rate"]
+                         else "no rate", awaiting_fact(whole["awaiting"])]),
                 html.Dt(tip("\"Both are right\" not errors")),
-                html.Dd(f"{both['rate']}, {both['taken_off']:,} off" if both["rate"]
-                        else "no rate", title="A labelled second figure: the errors still "
-                                              "charged at \"both are right\" stops taken off "
-                                              "too."),
+                html.Dd([f"{both['rate']}, {both['taken_off']:,} off" if both["rate"]
+                         else "no rate", awaiting_fact(both["awaiting"])],
+                        title="A labelled second figure: the errors still charged at \"both "
+                              "are right\" stops taken off too."),
                 html.Dt(tip("On the owner's trial")),
                 html.Dd(f"{figure['owner_trial_words']:,} words ({100 * owner:.0f}%)"),
                 html.Dt(tip("Pass mark")),
@@ -372,23 +383,46 @@ def build(tables, checked: int):
             ], className="tile-facts"),
         ], className="tile")
 
+    def awaiting_block(awaiting):
+        """Beside the figure, always: what awaits review and the lowest the figure could go.
+        An estimate of older tables counted none, and says so."""
+        help = views.FIELD_HELP["Awaiting review beside the figure"]
+        if awaiting is None:
+            return html.Div([tip("Awaiting review", help), " not counted in these tables"],
+                            className="tile-awaiting")
+        lowest = (f"{awaiting['lowest']}" + (f" ({awaiting['lowest_interval']})"
+                                             if awaiting["lowest_interval"] else "")
+                  if awaiting["lowest"] else f"no rate: {awaiting['lowest_reason']}")
+        return html.Div([
+            html.Div([tip("Awaiting review", help),
+                      f" {awaiting['errors']:,} errors in {awaiting['pairs']:,} distinct "
+                      f"pair{'' if awaiting['pairs'] == 1 else 's'}, at "
+                      f"{awaiting['stops']:,} stop{'' if awaiting['stops'] == 1 else 's'}"]),
+            html.Div(["Lowest, every pair accepted: ", html.Span(lowest, className="strong")]),
+        ], className="tile-awaiting")
+
+    def awaiting_fact(awaiting):
+        """The short form under a second figure in the tile's facts."""
+        if awaiting is None:
+            return html.Div("awaiting review not counted", className="muted")
+        return html.Div(f"awaiting {awaiting['errors']:,} in {awaiting['pairs']:,} pair"
+                        f"{'' if awaiting['pairs'] == 1 else 's'}; lowest "
+                        f"{awaiting['lowest'] or 'no rate'}", className="muted")
+
     def forgiven_lines(figure):
-        """Rule 1 of the "both are right" decision: the forgiven count stands beside the figure,
-        by kind, with what the rule left charged. Nothing for an estimate of older tables."""
-        forgiven, left = figure.get("forgiven"), figure.get("not_recognised")
-        if forgiven is None:
+        """Strict first: the forgiven count by kind and the charged count by label stand beside
+        the figure. Nothing for an estimate of older tables."""
+        forgiven, charged = figure.get("forgiven"), figure.get("charged")
+        if forgiven is None or charged is None:
             return []
-        kinds = ", ".join(f"{name} {forgiven[kind]:,}" for kind, name in (
-            ("spelling", "spelling"), ("joined", "joined"), ("window", "window"),
-            ("listed", "listed")))
+        kinds = ", ".join(f"{kind} {forgiven[kind]:,}" for kind in ("listed", "window"))
+        labels = ", ".join(f"{label} {charged[label]:,}" for label in
+                           ("spelling", "joined", "english", "different", "one-text"))
         return [html.Div([
             html.Div([tip("Forgiven", views.FIELD_HELP["Forgiven beside the figure"]),
-                      f" {forgiven['errors']:,} more, not charged: {kinds}"],
+                      f" {forgiven['errors']:,}, not charged: {kinds}"],
                      className="tile-small"),
-            html.Div([tip("Not recognised"),
-                      f" {left['errors']:,} charged, at {left['stops']:,} stops"
-                      + (f", {left['held']:,} held for an English word"
-                         if left.get("held") is not None else "")],
+            html.Div([tip("Charged by label"), f" {labels}"],
                      className="tile-small")], className="tile-forgiven")]
 
     def forest_figure():
@@ -410,13 +444,27 @@ def build(tables, checked: int):
                     opacity=0.35, hoverinfo="text",
                     hovertext=f"95% interval {100 * row['low']:.2f}% to "
                               f"{100 * row['high']:.2f}%"))
+            waiting = ("" if row["lowest"] is None else
+                       f"<br>awaiting review: {row['awaiting_errors']:,} errors in "
+                       f"{row['awaiting_pairs']:,} distinct pairs; lowest "
+                       f"{100 * row['lowest']:.2f}% if every pair were accepted")
+            if row["lowest"] is not None:
+                # How low the figure could go: a ring in the language's colour, no fill.
+                figure.add_trace(go.Scatter(
+                    x=[100 * row["lowest"]], y=[row["name"]], mode="markers",
+                    marker={"size": 12, "color": "rgba(0,0,0,0)",
+                            "line": {"color": colour(row["language"]), "width": 2.5}},
+                    hoverinfo="text", cliponaxis=False,
+                    hovertext=f"{row['name']}: lowest {100 * row['lowest']:.2f}%, every pair "
+                              f"awaiting review accepted ({row['awaiting_errors']:,} errors in "
+                              f"{row['awaiting_pairs']:,} distinct pairs)"))
             figure.add_trace(go.Scatter(
                 x=[100 * row["rate"]], y=[row["name"]], mode="markers+text",
                 marker={"size": 14, "color": colour(row["language"]),
                         "line": {"color": "#ffffff", "width": 2}},
                 text=[f"{100 * row['rate']:.2f}%"], textposition="top center",
                 textfont={"color": INK, "size": 13}, hoverinfo="text", cliponaxis=False,
-                hovertext=f"{row['name']}: {100 * row['rate']:.2f}%"))
+                hovertext=f"{row['name']}: {100 * row['rate']:.2f}%{waiting}"))
         top = max([100 * (row["high"] or row["rate"]) for row in rows]
                   + [100 * lecture["rate"] for row in rows for lecture in row["lectures"]] + [10])
         figure.update_layout(graph_layout(
@@ -527,6 +575,8 @@ def build(tables, checked: int):
                      else "muted"),
             bar,
             html.Div(f"{cell['errors']:,} in {cell['words']:,} words", className="muted"),
+            html.Div(cell["awaiting"] + (f", lowest {cell['lowest']}" if cell["lowest"] else ""),
+                     className="muted nowrap"),
             html.Div(moves, className="muted") if moves else None,
         ], className="cell")
 
@@ -709,14 +759,6 @@ def build(tables, checked: int):
     KIND_HELP = {"wrong": views.FIELD_HELP["Wrong words"],
                  "missing": views.FIELD_HELP["Missing words"],
                  "extra": views.FIELD_HELP["Invented words"]}
-    # Not "never above the strict count": at 5 stops of the 7 December export the scorer's own
-    # alignment counts more than the strict one does.
-    FIGURE_TICK = ("The figure's count: the errors the Overview's rate counts. It forgives a "
-                   "romanisation a reader accepts, such as krishna for kṛṣṇa, so in Sanskrit it "
-                   "is far below the strict count, and what the \"both are right\" rules "
-                   "forgive. At a few stops it is higher, where the scorer lines the words up "
-                   "differently.")
-
     def errors_page(_query):
         return html.Div([
             html.Div([html.H1("Errors"),
@@ -724,8 +766,7 @@ def build(tables, checked: int):
                               "lecture, language by language, then one language's most-confused "
                               "words and its invented and missing runs. Wrong, missing and "
                               "invented words come from the strict alignment, which forgives "
-                              "nothing; the figure forgives a romanisation a reader accepts and "
-                              "what the \"both are right\" rules forgive. Key "
+                              f"nothing; the figure forgives {by_lecture()['forgives']}. Key "
                               "terms are step 10 and not on this page. A lecture's errors along "
                               "its tape are on the ", dcc.Link("Lecture", href="/lecture"),
                               " page: click a lecture below to go there."],
@@ -748,7 +789,7 @@ def build(tables, checked: int):
             [html.Span([html.Span(className=f"key block kind-{kind}"), tip(label, KIND_HELP[kind])])
              for kind, label in views.KINDS]
             + [html.Span([html.Span(className="key tick"),
-                          tip("the figure's count", FIGURE_TICK, side="end")])],
+                          tip("the figure's count", found["tick"], side="end")])],
             className="legend errs-legend")
         last = len(found["languages"]) - 1
         head = html.Tr([html.Th("Lecture")]
@@ -813,7 +854,8 @@ def build(tables, checked: int):
                             html.Span(" too few words for a rate", className="muted")],
                            className="errs-count")
         inner = html.Div([top, html.Div([html.Span(cell["split"]), figure],
-                                        className="errs-bar errs-sub")],
+                                        className="errs-bar errs-sub"),
+                          html.Div(cell["awaiting"], className="errs-awaiting")],
                          className="errs-cell" + side, **{"data-tip": cell["help"]})
         return html.Td(dcc.Link(inner, href=cell["href"], className="errs-link"),
                        className="errs-td")
@@ -834,7 +876,7 @@ def build(tables, checked: int):
         tiles = [
             tile("Stops behind the figure", found["stops"],
                  f"{found['owner_trial']:,} answered in the owner's trial"),
-            tile("Errors charged", found["el_errors"], "what the figure counts"),
+            tile("Errors charged", found["el_errors"], found["charged"]),
             tile("Wrong words", found["pairs"], share(found["pairs"]), kind="wrong"),
             tile("Missing words", made["missing_words"], share(made["missing_words"]),
                  kind="missing"),
@@ -844,15 +886,17 @@ def build(tables, checked: int):
         if not found["stops"]:
             return tiles, html.P(f"No settled stops of the lecturer in "
                                  f"{views.name(language)}.", className="note")
+        # "Awaiting", not "Awaiting review": in a half-width panel the longer heading pushed
+        # "First seen" out of its column. The note says what it means.
+        awaiting = ([("awaiting", "Awaiting")]
+                    if found["awaiting_errors"] is not None else [])
         content = html.Div([
             panel("Most-confused words", table(
                 found["rows"], "pairs-table",
                 [("said", "Said"), ("written", "Written"), ("times", "Times"),
-                 ("stops", "Stops"), ("reader_accepts", "Reader accepts"),
+                 ("stops", "Stops"), *awaiting, ("reader_accepts", "Reader accepts"),
                  ("first_seen", "First seen")], page_size=12, sort_action="native"),
-                  note="Folded words. \"Reader accepts\": the said word carried diacritics and "
-                       "the written one is a romanisation a reader recognises, so the figure "
-                       "usually forgives it. Click a row to open its first stop."),
+                  note=found["note"]),
             panel("Invented and missing runs",
                   html.Div([run_shape("Invented", made["invented_shape"], "extra"),
                             run_shape("Missing", made["missing_shape"], "missing")],
@@ -1128,6 +1172,11 @@ def build(tables, checked: int):
             html.Span(f"{len(found['gaps'])} unanswered stretch"
                       + ("es" if len(found["gaps"]) != 1 else "")),
         ], className="summary")
+        # Beside the lecture's counts, what awaits review in each language (ElevenLabs only).
+        awaiting = (html.Div([tip("Awaiting review", views.FIELD_HELP["Awaiting review"]),
+                              *[html.Span(line) for line in found["awaiting"]]],
+                             className="summary awaiting") if found["awaiting"] else None)
+        summary = html.Div([summary, awaiting])
         problems = (html.Div("Timing problems: " + "; ".join(found["problems"]),
                              className="refusal") if found["problems"] else None)
         present = {p["language"] for p in found["points"] if p["lane"] is None}

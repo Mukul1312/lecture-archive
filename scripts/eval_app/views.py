@@ -39,7 +39,9 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
-from scripts.eval_forgiven import describe as pieces
+# Not from eval_forgiven: that needs the import's tokens, and they need jsonschema, which
+# .venv-eval does not have.
+from scripts.eval_pieces import awaiting_pairs, describe as pieces
 from scripts.reaching_words import Reached
 from scripts.reaching_words import fold as fold_word
 from scripts.transcript_accuracy import folded_with_marks, normalise, recognisable
@@ -52,18 +54,22 @@ PACKAGES = REPO / "data/reference/review/packages"
 # The reviewers' listening copies, the files every clip was cut from (`scripts.eval_clips`; a test
 # holds the two equal, as that module needs packages .venv-eval does not have).
 LISTENING = REPO / "data/reference/read-along/audio"
-TABLES_FORMAT = "eval-tables/0.4"
+TABLES_FORMAT = "eval-tables/0.5"
 # Older tables these pages still open when given their folder, and what a reader must know of
 # each. The 0.2 tables of 7 December are kept for the figures the evidence page measured on them,
-# the 0.3 tables of 8 December for the figures the "both are right" page measured on them.
+# the 0.3 tables of 8 December for the figures measured on them before strict first. Tables 0.4
+# were built and tested on 9 December and never written (plan 2s).
 # Tables that record each word a typed fix reaches beyond its stop, which the running text needs.
-REACHED_TABLES = ("eval-tables/0.3", "eval-tables/0.4")
+REACHED_TABLES = ("eval-tables/0.3", "eval-tables/0.5")
 OLDER_TABLES = {
     "eval-tables/0.3": "Tables 0.3, kept for the figures measured on them before 9 December 2026. "
-                       "Every difference at a stop answered \"both are right\" is charged there. "
-                       "Tables 0.4 forgive the safe kinds (a spelling, words joined or split, a "
-                       "word written just outside the stop), list the rest, and send 56 stops "
-                       "back to their reviewer.",
+                       "They charge the import's count. Every difference at a stop answered "
+                       "\"both are right\" is charged there, but the bake-off scorer's allowance "
+                       "takes a romanisation it accepts as no error. Tables 0.5 count strict "
+                       "first: every difference left after normalisation is charged, only the "
+                       "word list and a word written identically just outside a \"both fine\" "
+                       "stop are forgiven, 56 stops go back to their reviewer, and every figure "
+                       "says what awaits review.",
     "eval-tables/0.2": "Tables 0.2, kept for the figures measured on them. Here a typed fix's "
                        "words beyond its stop are counted twice where a neighbour settles them "
                        "too, and charged to a text that wrote them just outside the stop. "
@@ -134,20 +140,24 @@ FIELD_HELP = {
              "played stays out of the figure.",
     "Counts in": "Where this stop's words go. Only \"the lecturer\" is in the figure.",
     "ElevenLabs errors (charged)": "ElevenLabs's errors at this stop as the figure charges them, "
-        "out of the words that were said: the import's count, which already forgives a "
-        "romanisation a reader accepts (krishna for kṛṣṇa), less what the \"both are right\" "
-        "rules forgive.",
-    "Forgiven": "Errors of the import's count that the \"both are right\" rules forgive here "
-                "(Mukul, 9 December 2026), each with its kind and both spellings, the settled "
-                "one first: a spelling or words joined or split that the verse finder sees as "
-                "the same, a word written just outside the stop (window), or a pair on the word "
-                "list (listed). They are not charged.",
-    "Not recognised, charged": "Differences at a stop answered \"both are right\" that the rule "
-                               "does not recognise, the settled spelling first. They stay "
-                               "charged and are listed for a person to read: one-text is a word "
-                               "in one text only, different another word. A pair marked held "
-                               "is one the rule would forgive but for an ordinary English word "
-                               "on one side (then / than), kept for a reader to judge.",
+        "out of the words that were said. Strict first (Mukul, 9 December 2026): every "
+        "difference left after the scorer's normalisation is charged (strict), less only what is "
+        "forgiven. The import's count, which lets the bake-off scorer take a romanisation such "
+        "as krishna for kṛṣṇa as no error, is given beside it.",
+    "Forgiven": "Differences taken off the strict count here, each with its kind and both "
+                "spellings, the settled one first: a pair on the word list, accepted by a person "
+                "(listed), or a word one text wrote here and the other wrote identically just "
+                "outside a stop answered \"both are right\" (window). Nothing else is forgiven.",
+    "Charged, by label": "Every charged difference, the settled spelling first, with the "
+                         "sorter's label: spelling, joined (words joined or split) and english "
+                         "(an ordinary English word on one side) look alike; different is "
+                         "another word, one-text a word in one text only. A label forgives "
+                         "nothing. A pair marked awaiting review is one a person could accept "
+                         "into the word list.",
+    "Awaiting review": "The charged errors here that a person could still accept into the word "
+                       "list, and in how many distinct pairs: pairs labelled spelling, joined or "
+                       "english that the verse finder reads as the same word. Until someone "
+                       "accepts them they stay charged.",
     "Strict, nothing forgiven": "The same comparison with nothing forgiven, split into words "
         "written wrong, said but missing, and written though nothing was said. The marks on the "
         "texts come from this count, so it can be higher than the import's.",
@@ -189,15 +199,18 @@ FIELD_HELP = {
                            "answered, with how many there are. A large difference would mean the "
                            "unfinished lectures pull the figure.",
     "\"Both are right\" not errors": "A second figure, labelled, in which the errors still "
-        "charged at stops answered \"both are right\", after the rules forgive the safe kinds, "
-        "are taken off too, and how many that is.",
-    "Forgiven beside the figure": "Errors of the import's count that the \"both are right\" "
-        "rules forgive in the figure, by kind: spelling, joined or split, written just outside "
-        "the stop (window), and on the word list (listed). They are not charged.",
-    "Not recognised": "Differences at stops answered \"both are right\" that the rule does not "
-                      "recognise: still charged in the figure, and listed on each stop. Held "
-                      "for an English word: pairs the rule would forgive but for an ordinary "
-                      "English word on one side, kept for a reader to judge.",
+        "charged at stops answered \"both are right\" are taken off too, and how many that is.",
+    "Awaiting review beside the figure": "Strict first charges every difference. Of the "
+        "figure's errors, these are pairs a person could still accept into the word list "
+        "(labelled spelling, joined or english, and read as the same word by the verse finder), "
+        "in this many distinct pairs. \"Lowest\" is the figure with every one of them accepted: "
+        "the lowest the word list could take it. Until someone accepts a pair it stays charged.",
+    "Forgiven beside the figure": "Differences taken off the strict count in the figure, by "
+        "kind: a pair on the word list, accepted by a person (listed), and a word written "
+        "identically just outside a stop answered \"both are right\" (window). Nothing else is "
+        "forgiven.",
+    "Charged by label": "The figure's errors by the sorter's label. Spelling, joined and english "
+                        "look alike; different and one-text do not. A label forgives nothing.",
     "On the owner's trial": "Words in the figure whose answer is one of the owner's trial "
                             "answers, and their share.",
     "Pass mark": "The rate ElevenLabs would have to beat. None has been set.",
@@ -207,15 +220,17 @@ FIELD_HELP = {
     "Owner's trial": "The share of this lecture's answered stops that are the owner's trial "
                      "answers.",
     "Lecture rate": "This lecture's own rate in the language, the lecturer's words only, with no "
-                    "interval. \"Raises\" or \"lowers the figure\" is how many points the "
-                    "language's figure moves with this lecture in it.",
+                    "interval. \"Awaiting\" is how many of its errors are pairs a person could "
+                    "still accept into the word list, in how many distinct pairs, and \"lowest\" "
+                    "the rate with all of them accepted. \"Raises\" or \"lowers the figure\" is "
+                    "how many points the language's figure moves with this lecture in it.",
     # Errors tiles.
     "Stops behind the figure": "The lecturer's settled stops in this language that have an "
                                "ElevenLabs version, in every lecture, and how many of them rest "
                                "on the owner's trial answers.",
-    "Errors charged": "ElevenLabs's errors as the figure charges them: the import's count, with "
-                      "a romanisation a reader accepts forgiven, less what the \"both are "
-                      "right\" rules forgive.",
+    "Errors charged": "ElevenLabs's errors as the figure charges them, strict first: every "
+                      "difference left after the scorer's normalisation, less the word list and "
+                      "a word written identically just outside a \"both fine\" stop.",
     "Wrong words": "Words written, but not the word that was said, by the strict count.",
     "Missing words": "Words said but not written, by the strict count.",
     "Invented words": "Words written where nothing was said, by the strict count.",
@@ -586,13 +601,50 @@ def trial_note(tables: Tables) -> str | None:
 
 # ---- Overview --------------------------------------------------------------------------------
 
+def _interval(figure: dict) -> str | None:
+    return (f"{percent(figure['low'])} to {percent(figure['high'])}"
+            if figure["low"] is not None else None)
+
+
+def _awaiting(figure: dict) -> dict | None:
+    """What awaits review beside a figure (tables 0.5): the errors, the distinct pairs and
+    stops, and the lowest the figure could go with every pair accepted, or why it has no rate.
+    None for an estimate of older tables, which counted none."""
+    waiting = figure.get("awaiting_review")
+    if waiting is None:
+        return None
+    lowest = waiting["if_all_accepted"]
+    return {"errors": waiting["errors"], "pairs": waiting["pairs"], "stops": waiting["stops"],
+            "lowest": percent(lowest["rate"]), "lowest_interval": _interval(lowest),
+            "lowest_reason": lowest["rate_reason"]}
+
+
 def _figure(figure: dict) -> dict:
-    interval = (f"{percent(figure['low'])} to {percent(figure['high'])}"
-                if figure["low"] is not None else None)
     return {"rate": percent(figure["rate"]), "rate_reason": figure["rate_reason"],
-            "interval": interval, "interval_reason": figure["interval_reason"],
+            "interval": _interval(figure), "interval_reason": figure["interval_reason"],
             "level": f"{round(100 * figure['level'])}%", "errors": figure["errors"],
-            "words": figure["words"], "lectures": figure["lectures"]}
+            "words": figure["words"], "lectures": figure["lectures"],
+            "awaiting": _awaiting(figure)}
+
+
+def _pairs_text(count: int, distinct: bool = False) -> str:
+    return f"{count:,} {'distinct ' if distinct else ''}pair{'' if count == 1 else 's'}"
+
+
+def _awaiting_line(figures: list[dict]) -> str:
+    """The line under the Overview's headline: what awaits review behind each figure it names."""
+    named = [figure for figure in figures if figure["rate"]]
+    if any(figure["awaiting"] is None for figure in named):
+        return ("Awaiting review is not counted in these tables: they are older than strict "
+                "first (tables 0.5).")
+    parts = [f"{figure['language']}: {figure['awaiting']['errors']:,} error"
+             f"{'' if figure['awaiting']['errors'] == 1 else 's'} in "
+             f"{_pairs_text(figure['awaiting']['pairs'], True)}, "
+             + (f"{figure['awaiting']['lowest']} if every pair were accepted"
+                if figure["awaiting"]["lowest"] else "no rate if every pair were accepted")
+             for figure in named]
+    return ("Strict first: every difference is charged. Awaiting review in "
+            + "; in ".join(parts) + ".")
 
 
 def _outside(entry: dict) -> list[str]:
@@ -679,16 +731,21 @@ def overview(tables: Tables) -> dict:
                 # The figure's own `errors` are what is left; `taken_off` is what was removed.
                 "both_are_right": {**_figure(both["figure_if_not_errors"]),
                                    "stops": both["stops"], "taken_off": both["errors"]},
-                # What the "both are right" rules forgive and leave charged (tables 0.4); an
+                # What strict first forgives, by kind, and charges, by label (tables 0.5); an
                 # estimate of older tables has neither.
-                "forgiven": entry.get("forgiven"), "not_recognised": entry.get("not_recognised"),
+                "forgiven": entry.get("forgiven"), "charged": entry.get("charged"),
                 "pass_mark": entry["pass_mark"], "pass_mark_reason": entry["pass_mark_reason"],
                 "outside": _outside(entry), "leaves_out": entry["leaves_out"],
             })
         else:
             page["others"].append({"language": name(language), "errors": figure["errors"],
                                    "words": figure["words"], "lectures": figure["lectures"],
+                                   "awaiting_review": (
+                                       "not counted" if figure["awaiting"] is None else
+                                       f"{figure['awaiting']['errors']:,} in "
+                                       f"{_pairs_text(figure['awaiting']['pairs'])}"),
                                    "why_no_rate": figure["rate_reason"]})
+    page["awaiting_line"] = _awaiting_line(page["figures"])
     return page
 
 
@@ -724,8 +781,13 @@ def forest(tables: Tables) -> list[dict]:
         figure = entry["figure"]
         if figure["rate"] is None:
             continue
+        waiting = figure.get("awaiting_review")
         rows.append({"language": entry["language"], "name": name(entry["language"]),
                      "rate": figure["rate"], "low": figure["low"], "high": figure["high"],
+                     # How low the figure could go with every pair awaiting review accepted.
+                     "lowest": waiting["if_all_accepted"]["rate"] if waiting else None,
+                     "awaiting_errors": waiting["errors"] if waiting else None,
+                     "awaiting_pairs": waiting["pairs"] if waiting else None,
                      "lectures": [{"name": tables.short.get(lecture["lecture"],
                                                             lecture["lecture"]),
                                    "rate": lecture["rate"], "words": lecture["words"],
@@ -767,6 +829,8 @@ def lecture_matrix(tables: Tables) -> list[dict]:
                 ("no answers yet" if row["stops_done"] == 0
                  else f"under {minimum} words"),
                 "errors": row["lecturer_el_errors"], "words": row["lecturer_el_words"],
+                "awaiting": _lecture_awaiting(row, "awaiting {errors} in {pairs}"),
+                "lowest": _lecture_lowest(row, rate),
                 "pull": pull}
         answered = next((e["answered"] for e in entries.values() if e), "")
         matrix.append({"lecture": lecture, "short": tables.short[lecture],
@@ -776,6 +840,26 @@ def lecture_matrix(tables: Tables) -> list[dict]:
                        "owner_share": owner / done if done else None, "answered": answered,
                        "cells": cells})
     return matrix
+
+
+def _lecture_lowest(row: dict, rate: float | None) -> str | None:
+    """The lowest a lecture's figure could go with every pair awaiting review accepted: a rate
+    with enough words, else the count it could fall to when something awaits review. None in
+    older tables."""
+    if "lecturer_awaiting_errors" not in row:
+        return None
+    floor = row["lecturer_el_errors"] - row["lecturer_awaiting_errors"]
+    if rate is not None:
+        return percent(floor / row["lecturer_el_words"])
+    return f"{floor:,}" if row["lecturer_awaiting_errors"] else None
+
+
+def _lecture_awaiting(row: dict, form: str) -> str:
+    """A lecture row's errors awaiting review in `form`, or that its tables counted none."""
+    if "lecturer_awaiting_errors" not in row:
+        return "awaiting review not counted (older tables)"
+    return form.format(errors=f"{row['lecturer_awaiting_errors']:,}",
+                       pairs=_pairs_text(row["lecturer_awaiting_pairs"]))
 
 
 # ---- Lectures --------------------------------------------------------------------------------
@@ -812,6 +896,7 @@ def lecture_table(tables: Tables, language: str | None = None) -> list[dict]:
             "share_heard": percent(row["share_heard"], 1),
             "lecturer_words": row["lecturer_el_words"], "errors": row["lecturer_el_errors"],
             "rate": rate,
+            "awaiting_review": _lecture_awaiting(row, "{errors} in {pairs}"),
             "rate_without_it": (percent(estimate["rate_without_it"])
                                 if estimate and estimate["rate_without_it"] is not None else ""),
             "not_lecturer_stops": row["not_lecturer_stops"],
@@ -1222,11 +1307,17 @@ def stop_detail(tables: Tables, stop_key: str, packages: Path = PACKAGES) -> dic
         ("Counts in", counts, CODE_HELP[counts]),
         ("ElevenLabs errors (charged)",
          "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words"
-         + (f"; the import's count is {row['el_errors_import']}, "
-            f"{row['el_errors_forgiven']} forgiven" if row.get("el_errors_forgiven") else ""),
+         + (f"; strict {row['el_errors_strict']}, {row['el_errors_forgiven']} forgiven; the "
+            f"import's count is {row['el_errors_import']}"
+            if row.get("el_errors_awaiting") is not None else ""),
          None),
         ("Forgiven", pieces(row.get("forgiven"), "kind"), None),
-        ("Not recognised, charged", pieces(row.get("not_recognised"), "sort"), None),
+        ("Charged, by label", pieces(row.get("charged"), "label"), None),
+        ("Awaiting review", "" if row.get("el_errors_awaiting") is None else
+         "none" if not row["el_errors_awaiting"] else
+         f"{row['el_errors_awaiting']} error{'' if row['el_errors_awaiting'] == 1 else 's'} in "
+         + _pairs_text(len({(piece["settled"], piece["elevenlabs"]) for piece in row["charged"]
+                            if piece["awaiting"]})), None),
         ("Strict, nothing forgiven", "" if row["el_wrong"] is None else
          f"{row['el_wrong']} wrong, {row['el_missing']} missing, {row['el_extra']} extra", None),
         ("Published errors (the import's count)",
@@ -2099,18 +2190,38 @@ def figure_stops(tables: Tables, language: str):
             yield row, reference, marks, written, align(reference, written)
 
 
+CONFUSED_NOTE = {
+    True: ("Folded words. \"Awaiting\": the pair awaits a person's review for the word list, "
+           "and the figure charges it until it is accepted. \"Reader accepts\": the said "
+           "word carried diacritics and the written one is a romanisation a reader recognises; "
+           "strict first, the figure charges that too. Click a row to open its first stop."),
+    False: ("Folded words. \"Reader accepts\": the said word carried diacritics and the written "
+            "one is a romanisation a reader recognises, so the figure usually forgives it. Click "
+            "a row to open its first stop."),
+}
+
+
 def confused_pairs(tables: Tables, language: str, limit: int = 50) -> dict:
-    """Said and written words ElevenLabs swapped most often, by the strict alignment."""
+    """Said and written words ElevenLabs swapped most often, by the strict alignment.
+
+    Strict first (tables 0.5), each row says whether the pair awaits review at one of its stops
+    (`awaiting`, None in older tables), and `charged` is the line under the Errors page's
+    "Errors charged" tile: what awaits review and the lowest that count could go."""
+    strict_first = _strict_first(tables)
     pairs: Counter = Counter()
     stops: dict[tuple, set] = defaultdict(set)
     accepted: dict[tuple, bool] = {}
+    waiting: set[tuple] = set()
     example: dict[tuple, str] = {}
     totals = Counter()
+    behind = []
     for row, reference, marks, written, steps in figure_stops(tables, language):
+        behind.append(row)
         totals["stops"] += 1
         totals["el_wrong"] += row["el_wrong"]
         totals["el_errors"] += row["el_errors"]
         totals["owner_trial"] += bool(row["trial_answer"])
+        here = awaiting_pairs([row])
         for kind, i, j in steps:
             if kind != "wrong":
                 continue
@@ -2120,12 +2231,27 @@ def confused_pairs(tables: Tables, language: str, limit: int = 50) -> dict:
             example.setdefault(pair, key(row))
             accepted[pair] = accepted.get(pair, False) or (marks[i]
                                                            and recognisable(*pair))
+            if pair in here:
+                waiting.add(pair)
     rows = [{"said": said, "written": written, "times": count, "stops": len(stops[(said, written)]),
              "reader_accepts": "yes" if accepted[(said, written)] else "",
+             "awaiting": ("yes" if (said, written) in waiting else "") if strict_first else None,
              "first_seen": where(tables, example[(said, written)]),
              "example": example[(said, written)]}
             for (said, written), count in pairs.most_common(limit)]
-    return {"rows": rows, "pairs": sum(pairs.values()), "distinct": len(pairs), **totals}
+    found = {"rows": rows, "pairs": sum(pairs.values()), "distinct": len(pairs), **totals,
+             "awaiting_errors": None, "awaiting_pairs": None, "note": CONFUSED_NOTE[strict_first]}
+    if not strict_first:
+        found["charged"] = "what the figure counts; awaiting review not counted (older tables)"
+        return found
+    found["awaiting_errors"] = sum(row.get("el_errors_awaiting") or 0 for row in behind)
+    found["awaiting_pairs"] = len(awaiting_pairs(behind))
+    found["charged"] = (
+        f"the figure's count; awaiting review {found['awaiting_errors']:,} in "
+        f"{_pairs_text(found['awaiting_pairs'])}, lowest "
+        f"{totals['el_errors'] - found['awaiting_errors']:,}"
+        if found["awaiting_errors"] else "the figure's count; none awaiting review")
+    return found
 
 
 def runs(tables: Tables, language: str, limit: int = 40) -> dict:
@@ -2242,6 +2368,36 @@ def _thickest(rows: list[dict], seconds: float) -> tuple[int, float, float]:
     return (count, *centred) if held(*centred) == count else best
 
 
+def _strict_first(tables: Tables) -> bool:
+    """Whether the tables count strict first (0.5): every difference charged but a listed pair
+    and a window, and what awaits review counted beside every figure."""
+    return tables.manifest["schema"] == TABLES_FORMAT
+
+
+def _figure_forgives(tables: Tables) -> str:
+    """What the figure's count forgives that the strict alignment does not, in these tables."""
+    if _strict_first(tables):
+        return ("only a pair a person accepted onto the word list and the same word said just "
+                "outside the stop")
+    return "a romanisation a reader accepts and what the \"both are right\" rules forgive"
+
+
+def _cell_awaiting(cell: dict, rows: list[dict], strict_first: bool) -> str:
+    """The line under a cell's figure: what awaits review and the lowest the figure could go,
+    a rate with enough words and a count without. Fills the cell's awaiting fields."""
+    if not strict_first:
+        return "awaiting review not counted (older tables)"
+    waiting = sum(row.get("el_errors_awaiting") or 0 for row in rows)
+    cell.update(awaiting_errors=waiting, awaiting_pairs=len(awaiting_pairs(rows)))
+    if not waiting:
+        return "none awaiting review"
+    floor = cell["figure"] - waiting
+    if cell["state"] == "rate":
+        cell["lowest"] = percent(floor / cell["words"], 1)
+    lowest = cell["lowest"] or f"{floor:,}"
+    return f"awaiting {waiting:,} in {_pairs_text(cell['awaiting_pairs'])}, lowest {lowest}"
+
+
 def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] | None,
                   minimum: int, clips: Path) -> dict:
     language_name, short = name(language), tables.short[lecture]
@@ -2249,6 +2405,7 @@ def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] 
               "figure": 0, "owner_trial": 0}
     cell = {"state": None, "text": None, **counts, "strict_rate": None, "figure_rate": None,
             "value": None, "figure_value": None, "split": None, "segments": [], "tick": None,
+            "awaiting": None, "awaiting_errors": None, "awaiting_pairs": None, "lowest": None,
             "help": None, "href": None}
     if rows is None:
         return dict(cell, state="no-stops", text=f"no {language_name} stops",
@@ -2285,6 +2442,18 @@ def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] 
         figure_said = f"{figure:,}"
         too_few = (f" It has too few words for a rate: {_plural(words, 'word')}, and a rate needs "
                    f"{minimum}.")
+    strict_first = _strict_first(tables)
+    cell["awaiting"] = _cell_awaiting(cell, rows, strict_first)
+    if not strict_first:
+        waiting = " Awaiting review is not counted in these tables."
+    elif not cell["awaiting_errors"]:
+        waiting = " Nothing here awaits review."
+    else:
+        floor = cell["figure"] - cell["awaiting_errors"]
+        waiting = (f" Awaiting review: {_plural(cell['awaiting_errors'], 'error')} in "
+                   f"{_pairs_text(cell['awaiting_pairs'], True)}; the lowest the figure could go, "
+                   f"every pair accepted: {floor:,}"
+                   + (f" ({cell['lowest']})." if cell["lowest"] else "."))
     owner = cell["owner_trial"]
     trial = (f" {owner:,} of {_plural(len(rows), 'stop')} {'rests' if owner == 1 else 'rest'} on "
              "the owner's trial." if owner else "")
@@ -2297,9 +2466,8 @@ def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] 
         cell["href"] = beginning
         click = " Click to open it on the Lecture page at its start."
     cell["help"] = (f"{short}, {language_name}. By the strict alignment, nothing forgiven: "
-                    f"{strict_said}: {cell['split']}. The figure's count, which forgives a "
-                    "romanisation a reader accepts and what the \"both are right\" rules "
-                    f"forgive: {figure_said}.{too_few}{trial}{click}")
+                    f"{strict_said}: {cell['split']}. The figure's count, which forgives "
+                    f"{_figure_forgives(tables)}: {figure_said}.{waiting}{too_few}{trial}{click}")
     return cell
 
 
@@ -2346,12 +2514,27 @@ def lecture_errors(tables: Tables, clips: Path = CLIPS) -> dict:
             cell["tick"] = 100 * cell["figure_rate"] / drawn["top"]
         languages.append({"language": language, "name": name(language), **drawn,
                           "rated": len(rated)})
+    forgives = _figure_forgives(tables)
+    beside = (" Under each figure, what awaits review and the lowest it could go if every pair "
+              "were accepted." if _strict_first(tables) else "")
     says = ("Bars: errors per word said by the strict alignment, which forgives nothing. Each "
             "language has its own scale: compare lectures down a column, not across. The tick is "
-            "the figure's count, which forgives a romanisation a reader accepts and what the "
-            "\"both are right\" rules forgive. Under "
+            f"the figure's count, which forgives {forgives}.{beside} Under "
             f"{minimum} words, counts and no rate, as on the Overview.")
-    return {"languages": languages, "rows": rows, "minimum": minimum, "says": says}
+    # Not "never above the strict count": at a few stops (5 of the 7 December export by the
+    # import's count, 3 strict first) the figure's own alignment counts more than the bar's.
+    if _strict_first(tables):
+        tick = ("The figure's count: the errors the Overview's rate counts. Strict first, it "
+                f"forgives {forgives}, so it sits at or just below the strict count; a pair "
+                "awaiting review is still charged. At a few stops it is higher, where the figure "
+                "lines the words up differently.")
+    else:
+        tick = ("The figure's count: the errors the Overview's rate counts. It forgives a "
+                "romanisation a reader accepts, such as krishna for kṛṣṇa, so in Sanskrit it is "
+                "far below the strict count, and what the \"both are right\" rules forgive. At a "
+                "few stops it is higher, where the scorer lines the words up differently.")
+    return {"languages": languages, "rows": rows, "minimum": minimum, "says": says,
+            "forgives": forgives, "tick": tick}
 
 
 def tape_seconds(lecture: str, tables: Tables, clips: Path = CLIPS) -> tuple[float, str]:
@@ -2408,8 +2591,27 @@ def tape(tables: Tables, lecture: str, clips: Path = CLIPS, marks: str = "eleven
         if row[field] is None:
             return where + f"{SYSTEMS[marks]} has no version of this stop."
         errors, words = row[field], row["words_settled"]
+        waiting = row.get("el_errors_awaiting") if marks == "elevenlabs" else None
         return where + (f"{SYSTEMS[marks]}: {errors} error{'' if errors == 1 else 's'} in "
-                        f"{words} word{'' if words == 1 else 's'}.")
+                        f"{words} word{'' if words == 1 else 's'}"
+                        + (f", {waiting} awaiting review" if waiting else "") + ".")
+
+    # Beside the lecture's counts, what awaits review in each (ElevenLabs's errors only: the
+    # published text's are the import's count, and nothing of it awaits review).
+    awaiting = []
+    if marks == "elevenlabs":
+        for row in sorted((r for r in tables.lectures
+                           if r["lecture"] == lecture and r["lecturer_el_words"]),
+                          key=lambda r: list(NAMES).index(r["language"])
+                          if r["language"] in NAMES else 99):
+            waiting = row.get("lecturer_awaiting_errors")
+            awaiting.append(
+                f"{name(row['language'])}: {row['lecturer_el_errors']:,} errors in "
+                f"{row['lecturer_el_words']:,} words, "
+                + ("awaiting review not counted (older tables)" if waiting is None else
+                   "none awaiting review" if waiting == 0 else
+                   f"{waiting:,} awaiting review in "
+                   f"{_pairs_text(row['lecturer_awaiting_pairs'], True)}"))
 
     points = [{"key": key(row), "stop": row["stop"], "minute": row["start"] / 60,
                "end_minute": row["end"] / 60, "errors": row[field],
@@ -2435,5 +2637,5 @@ def tape(tables: Tables, lecture: str, clips: Path = CLIPS, marks: str = "eleven
             "asked_share": percent(asked / seconds, 1),
             "settled_share": percent(settled / seconds, 1),
             "stops": len(rows), "settled_stops": sum(row["settled"] is not None for row in rows),
-            "problems": problems}
+            "awaiting": awaiting, "problems": problems}
 

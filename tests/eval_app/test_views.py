@@ -32,7 +32,7 @@ def stop(serial: str, start: float, **fields) -> dict:
         "listening": "own-clip", "heard_in_clip_of": None,
         "published": None, "elevenlabs": None, "settled": None, "words_asked": 0,
         "words_settled": None, "el_errors": None, "el_errors_import": None,
-        "el_errors_forgiven": None, "forgiven": None, "not_recognised": None,
+        "el_errors_forgiven": None, "el_errors_awaiting": None, "forgiven": None, "charged": None,
         "el_errors_strict": None, "el_wrong": None,
         "el_missing": None, "el_extra": None, "letters_settled": None, "el_letter_errors": None,
         "pub_errors": None, "difference": None, "near_indic": None, "confidence_min": None,
@@ -83,7 +83,8 @@ def lecture_row(lecture: str, language: str, **fields) -> dict:
            "complete": False, "words_total": 0, "words_unasked": 0, "words_heard": 0,
            "share_heard": None, "lecturer_el_words": 0, "lecturer_el_errors": 0,
            "lecturer_el_error_rate": None, "not_lecturer_stops": 0, "timing_in_doubt_stops": 0,
-           "stops_done_owner_trial": 0, "trial": True}
+           "stops_done_owner_trial": 0, "lecturer_awaiting_errors": 0,
+           "lecturer_awaiting_pairs": 0, "trial": True}
     row.update(fields)
     return row
 
@@ -91,7 +92,7 @@ def lecture_row(lecture: str, language: str, **fields) -> dict:
 LECTURES = [
     lecture_row(LECTURE, "english", stops_total=6, stops_done=4, words_total=20, words_heard=13,
                 share_heard=0.65, lecturer_el_words=11, lecturer_el_errors=5,
-                not_lecturer_stops=1),
+                not_lecturer_stops=1, lecturer_awaiting_errors=2, lecturer_awaiting_pairs=1),
     lecture_row(LECTURE, "sanskrit", stops_total=1, stops_done=1, complete=True, words_total=2,
                 words_heard=2, share_heard=1.0, lecturer_el_words=2, lecturer_el_errors=0,
                 stops_done_owner_trial=1),
@@ -100,10 +101,17 @@ LECTURES = [
 
 
 def figure(rate=None, low=None, high=None, errors=0, words=0, lectures=1, reason=None,
-           interval_reason=None) -> dict:
-    return {"rate": rate, "rate_reason": reason, "low": low, "high": high,
-            "interval_reason": interval_reason, "level": 0.95, "errors": errors, "words": words,
-            "lectures": lectures}
+           interval_reason=None, awaiting=None) -> dict:
+    """An estimate's figure. `awaiting` is (errors, pairs, stops, the lowest figure); tables 0.5
+    give every figure one, and an estimate of older tables none."""
+    out = {"rate": rate, "rate_reason": reason, "low": low, "high": high,
+           "interval_reason": interval_reason, "level": 0.95, "errors": errors, "words": words,
+           "lectures": lectures}
+    if awaiting is not None:
+        waiting, pairs, stops, lowest = awaiting
+        out["awaiting_review"] = {"errors": waiting, "pairs": pairs, "stops": stops,
+                                  "if_all_accepted": lowest}
+    return out
 
 
 def language(name: str, main: dict, lectures: list[dict]) -> dict:
@@ -142,20 +150,29 @@ def estimate_for(folder: Path) -> dict:
         "reading": {"rate": "A count, not a sample."},
         "interval_check": [{"held": 0.93, "trials": 10}, {"held": 0.95, "trials": 10}],
         "languages": [
-            language("english", figure(0.4545, 0.30, 0.60, errors=5, words=11),
+            # Two of English's five errors, one pair at one stop, await review: 3 if accepted.
+            language("english", figure(0.4545, 0.30, 0.60, errors=5, words=11, awaiting=(
+                2, 1, 1, figure(0.2727, 0.15, 0.40, errors=3, words=11))),
                      [{"lecture": LECTURE, "answered": "part", "errors": 5, "words": 11,
-                       "rate": 0.4545, "rate_without_it": None}]),
-            language("sanskrit", figure(errors=0, words=2, reason="too few words: 2 words"),
+                       "rate": 0.4545, "rate_without_it": None, "awaiting_errors": 2,
+                       "awaiting_pairs": 1, "rate_if_all_accepted": 0.2727}]),
+            language("sanskrit", figure(errors=0, words=2, reason="too few words: 2 words",
+                                        awaiting=(0, 0, 0, figure(
+                                            errors=0, words=2, reason="too few words: 2 words"))),
                      [{"lecture": LECTURE, "answered": "whole", "errors": 0, "words": 2,
-                       "rate": None, "rate_without_it": None}]),
+                       "rate": None, "rate_without_it": None, "awaiting_errors": 0,
+                       "awaiting_pairs": 0, "rate_if_all_accepted": None}]),
             language("odia", figure(errors=0, words=0, lectures=0,
-                                    reason="too few words: 0 words"), []),
+                                    reason="too few words: 0 words",
+                                    awaiting=(0, 0, 0, figure(errors=0, words=0, lectures=0,
+                                                              reason="too few words: 0 words"))),
+                     []),
         ],
     }
 
 
 def write_tables(folder: Path, stops=STOPS, lectures=LECTURES, estimate=True,
-                 packages: dict | None = None, schema: str = "eval-tables/0.4",
+                 packages: dict | None = None, schema: str = "eval-tables/0.5",
                  minimum: int = 100) -> None:
     """`packages` is the manifest's record of the packages the tables were made from:
     `<lecture>/v<version>.json` to its SHA-256. `minimum` is the words a rate needs."""
@@ -236,22 +253,40 @@ class Loading(Folder):
         with self.assertRaisesRegex(views.Refused, "lacks lectures.jsonl"):
             views.load(self.folder)
 
-    def test_reads_tables_0_4_and_names_them(self):
+    def test_reads_tables_0_5_and_names_them(self):
         write_tables(self.folder)
-        self.assertEqual(views.tables_version(views.load(self.folder)), ("tables 0.4", None))
+        self.assertEqual(views.tables_version(views.load(self.folder)), ("tables 0.5", None))
 
-    def test_tables_0_3_still_open_by_path_and_say_they_forgive_nothing_at_both_fine_stops(self):
-        # The 0.3 tables of 8 December are kept for the figures the "both are right" page
-        # measured on them (plan 2l).
+    def test_tables_0_3_still_open_by_path_and_say_how_they_count(self):
+        # The 0.3 tables of 8 December are kept for the figures measured on them before strict
+        # first (plan 2l, 2s).
         write_tables(self.folder, schema="eval-tables/0.3")
         label, older = views.tables_version(views.load(self.folder))
         self.assertEqual(label, "tables 0.3")
         self.assertIn("Every difference at a stop answered \"both are right\" is charged", older)
+        self.assertIn("strict first", older)
+        self.assertIn("allowance", older)
+
+    def test_tables_0_4_were_never_written_and_are_not_read(self):
+        write_tables(self.folder, schema="eval-tables/0.4")
+        with self.assertRaisesRegex(views.Refused, "eval-tables/0.4"):
+            views.load(self.folder)
 
     def test_refuses_tables_counting_a_stop_in_a_place_it_does_not_know(self):
         write_tables(self.folder, stops=[*STOPS, stop("0008", 40.0, counts_in="elsewhere")])
         with self.assertRaisesRegex(views.Refused, "elsewhere.*COUNTS_IN"):
             views.load(self.folder)
+
+    def test_the_pages_load_without_jsonschema(self):
+        # .venv-eval, where the app runs, has no jsonschema; tables 0.4's views reached it through
+        # eval_forgiven and the app could not start. Imported here with jsonschema made missing.
+        import subprocess
+        import sys
+        code = ("import sys; sys.modules['jsonschema'] = None; "
+                "import scripts.eval_app.views, scripts.eval_app.app")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                              cwd=Path(__file__).resolve().parents[2])
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_every_place_the_tables_count_a_stop_has_a_label(self):
         from scripts.eval_tables import COUNTS_IN
@@ -268,7 +303,7 @@ class Loading(Folder):
     def test_refuses_tables_of_a_format_it_does_not_read(self):
         write_tables(self.folder, schema="eval-tables/0.1")
         with self.assertRaisesRegex(views.Refused, "'eval-tables/0.1', and these pages read "
-                                                   "eval-tables/0.4"):
+                                                   "eval-tables/0.5"):
             views.load(self.folder)
 
     def test_no_estimate_is_said_on_the_overview_with_counts_and_no_rate(self):
@@ -316,71 +351,146 @@ class Overview(Folder):
         self.assertIn("1 of the 5 counting answers are the owner's trial", self.page["trial"])
 
 
-class BothAreRight(Folder):
-    """Tables 0.4: what the "both are right" rules forgive stands beside the figure, each stop
-    lists its forgiven and unrecognised words, and stops sent back are their own place (plan 2l,
-    rules 1, 3 and 7)."""
+class StrictFirst(Folder):
+    """Tables 0.5, strict first (plan 2s; Mukul, 9 December 2026, evening): beside every figure,
+    what awaits review, how many distinct pairs, and how low the figure could go; each stop lists
+    what was forgiven and what is charged under which label; stops sent back are their own place
+    (plan 2l, rule 7)."""
 
-    def test_the_forgiven_count_stands_beside_the_figure(self):
+    def both_fine(self, **fields) -> dict:
+        """#0008: published and checked `the acaryas`, ElevenLabs `acharyas prema`. Strict 3: the
+        `prema` a window forgives, `the` charged, `acaryas / acharyas` awaiting review."""
+        row = dict(kind="word-disagreement", answer="both-right", settled="the acaryas",
+                   published="the acaryas", elevenlabs="acharyas prema", words_settled=2,
+                   el_errors=2, el_errors_import=2, el_errors_strict=3, el_errors_forgiven=1,
+                   el_errors_awaiting=1,
+                   forgiven=[{"kind": "window", "settled": "", "elevenlabs": "prema",
+                              "errors": 1}],
+                   charged=[{"label": "spelling", "settled": "acaryas", "elevenlabs": "acharyas",
+                             "errors": 1, "english": None, "awaiting": True},
+                            {"label": "one-text", "settled": "the", "elevenlabs": "",
+                             "errors": 1, "english": None, "awaiting": False}])
+        row.update(fields)
+        return stop("0008", 40.0, **row)
+
+    def facts(self, stops, key=f"{LECTURE}/0008"):
+        write_tables(self.folder, stops=stops)
+        return {fact["label"]: fact for fact in
+                views.stop_detail(views.load(self.folder), key)["facts"]}
+
+    def test_every_figure_on_the_overview_carries_what_awaits_review(self):
         write_tables(self.folder)
-        estimate = json.loads((self.folder / "estimate.json").read_text(encoding="utf-8"))
-        estimate["languages"][0]["forgiven"] = {"stops": 3, "errors": 5, "spelling": 2,
-                                                "joined": 1, "window": 2, "listed": 0}
-        estimate["languages"][0]["not_recognised"] = {"stops": 1, "errors": 1}
-        (self.folder / "estimate.json").write_text(json.dumps(estimate), encoding="utf-8")
         english = views.overview(views.load(self.folder))["figures"][0]
-        self.assertEqual(english["forgiven"]["errors"], 5)
-        self.assertEqual(english["not_recognised"], {"stops": 1, "errors": 1})
+        self.assertEqual(english["awaiting"], {
+            "errors": 2, "pairs": 1, "stops": 1, "lowest": "27.27%",
+            "lowest_interval": "15.00% to 40.00%", "lowest_reason": None})
+        for other in (english["whole_lectures_only"], english["both_are_right"]):
+            self.assertEqual(other["awaiting"]["errors"], 2)
+        sanskrit = views.overview(views.load(self.folder))["figures"][1]
+        self.assertEqual((sanskrit["awaiting"]["errors"], sanskrit["awaiting"]["lowest"]), (0, None))
 
-    def test_an_estimate_of_older_tables_has_no_forgiven_count(self):
+    def test_the_headline_figures_have_their_line(self):
         write_tables(self.folder)
-        self.assertIsNone(views.overview(views.load(self.folder))["figures"][0]["forgiven"])
+        line = views.overview(views.load(self.folder))["awaiting_line"]
+        self.assertEqual(line, "Strict first: every difference is charged. Awaiting review in "
+                               "English: 2 errors in 1 distinct pair, 27.27% if every pair were "
+                               "accepted.")
 
-    def test_the_stop_panel_lists_what_was_forgiven_and_what_stays_charged(self):
-        write_tables(self.folder, stops=[*STOPS, stop(
-            "0008", 40.0, kind="word-disagreement", answer="both-right", settled="the acaryas",
-            published="the acaryas", elevenlabs="acharyas prema", words_settled=2, el_errors=1,
-            el_errors_import=3, el_errors_forgiven=2,
-            forgiven=[{"kind": "spelling", "settled": "acaryas", "elevenlabs": "acharyas",
-                       "errors": 1},
-                      {"kind": "window", "settled": "", "elevenlabs": "prema", "errors": 1}],
-            not_recognised=[{"sort": "one-text", "settled": "the", "elevenlabs": "",
-                             "errors": 1}])])
-        facts = {fact["label"]: fact for fact in
-                 views.stop_detail(views.load(self.folder), f"{LECTURE}/0008")["facts"]}
+    def test_an_estimate_of_older_tables_says_it_counted_no_awaiting_review(self):
+        write_tables(self.folder)
+        path = self.folder / "estimate.json"
+        estimate = json.loads(path.read_text(encoding="utf-8"))
+        for entry in estimate["languages"]:
+            for figure in (entry["figure"], entry["whole_lectures_only"],
+                           entry["answered_both_are_right"]["figure_if_not_errors"]):
+                figure.pop("awaiting_review", None)
+        path.write_text(json.dumps(estimate), encoding="utf-8")
+        page = views.overview(views.load(self.folder))
+        self.assertIsNone(page["figures"][0]["awaiting"])
+        self.assertIn("not counted", page["awaiting_line"])
+
+    def test_the_forgiven_and_charged_counts_stand_beside_the_figure(self):
+        write_tables(self.folder)
+        path = self.folder / "estimate.json"
+        estimate = json.loads(path.read_text(encoding="utf-8"))
+        estimate["languages"][0]["forgiven"] = {"stops": 1, "errors": 1, "listed": 0,
+                                                "window": 1}
+        estimate["languages"][0]["charged"] = {"spelling": 2, "joined": 0, "english": 1,
+                                               "different": 1, "one-text": 1}
+        path.write_text(json.dumps(estimate), encoding="utf-8")
+        english = views.overview(views.load(self.folder))["figures"][0]
+        self.assertEqual(english["forgiven"]["window"], 1)
+        self.assertEqual(english["charged"]["spelling"], 2)
+
+    def test_the_forest_marks_how_low_each_figure_could_go(self):
+        write_tables(self.folder)
+        english = views.forest(views.load(self.folder))[0]
+        self.assertEqual((english["lowest"], english["awaiting_errors"],
+                          english["awaiting_pairs"]), (0.2727, 2, 1))
+
+    def test_the_stop_panel_lists_what_was_forgiven_charged_and_awaits_review(self):
+        facts = self.facts([*STOPS, self.both_fine()])
         self.assertEqual(facts["ElevenLabs errors (charged)"]["value"],
-                         "1 in 2 words; the import's count is 3, 2 forgiven")
-        self.assertEqual(facts["Forgiven"]["value"],
-                         "spelling: acaryas / acharyas (1); window: nothing / prema (1)")
-        self.assertEqual(facts["Not recognised, charged"]["value"], "one-text: the / nothing (1)")
-        self.assertTrue(facts["Forgiven"]["help"])
+                         "2 in 2 words; strict 3, 1 forgiven; the import's count is 2")
+        self.assertEqual(facts["Forgiven"]["value"], "window: nothing / prema (1)")
+        self.assertEqual(facts["Charged, by label"]["value"],
+                         "spelling: acaryas / acharyas (1, awaiting review); "
+                         "one-text: the / nothing (1)")
+        self.assertEqual(facts["Awaiting review"]["value"], "1 error in 1 pair")
+        for label in ("Forgiven", "Charged, by label", "Awaiting review"):
+            self.assertTrue(facts[label]["help"], label)
 
-    def test_a_pair_held_for_an_english_word_says_so(self):
-        # Step B: the rule sees one spelling in `then / than`; an English word holds it.
-        write_tables(self.folder, stops=[*STOPS, stop(
-            "0008", 40.0, kind="word-disagreement", answer="both-right", settled="then",
-            published="then", elevenlabs="than", words_settled=1, el_errors=1,
-            el_errors_import=1, el_errors_forgiven=0, forgiven=[],
-            not_recognised=[{"sort": "spelling", "settled": "then", "elevenlabs": "than",
-                             "errors": 1, "held": "then"}])])
-        facts = {fact["label"]: fact for fact in
-                 views.stop_detail(views.load(self.folder), f"{LECTURE}/0008")["facts"]}
-        self.assertEqual(facts["Not recognised, charged"]["value"],
-                         "spelling: then / than (1, held: then is English)")
-        self.assertIn("held", facts["Not recognised, charged"]["help"])
+    def test_an_english_word_in_a_pair_is_named(self):
+        facts = self.facts([*STOPS, self.both_fine(
+            settled="then", published="then", elevenlabs="than", words_settled=1, el_errors=1,
+            el_errors_import=1, el_errors_strict=1, el_errors_forgiven=0, el_errors_awaiting=1,
+            forgiven=[], charged=[{"label": "english", "settled": "then", "elevenlabs": "than",
+                                   "errors": 1, "english": "then", "awaiting": True}])])
+        self.assertEqual(facts["Charged, by label"]["value"],
+                         "english: then / than (1, then is English, awaiting review)")
 
-    def test_a_stop_with_nothing_forgiven_shows_neither_list(self):
+    def test_a_stop_with_nothing_awaiting_says_none_and_old_rows_say_nothing(self):
+        facts = self.facts([*STOPS, self.both_fine(
+            el_errors_awaiting=0, charged=[{"label": "different", "settled": "acaryas",
+                                            "elevenlabs": "prema", "errors": 2, "english": None,
+                                            "awaiting": False}])])
+        self.assertEqual(facts["Awaiting review"]["value"], "none")
+        old = self.facts(STOPS, key=f"{LECTURE}/0002")
+        self.assertFalse({"Forgiven", "Charged, by label", "Awaiting review"} & set(old))
+
+    def test_each_lecture_row_says_what_awaits_review(self):
         write_tables(self.folder)
-        labels = {fact["label"] for fact in
-                  views.stop_detail(views.load(self.folder), f"{LECTURE}/0002")["facts"]}
-        self.assertFalse({"Forgiven", "Not recognised, charged"} & labels)
+        tables = views.load(self.folder)
+        row = next(r for r in views.lecture_matrix(tables) if r["lecture"] == LECTURE)
+        self.assertEqual(row["cells"]["english"]["awaiting"], "awaiting 2 in 1 pair")
+        # 11 words have no rate, so the lowest is the count it could fall to, as on the Errors
+        # page: the 5 errors less the 2 awaiting.
+        self.assertEqual(row["cells"]["english"]["lowest"], "3")
+        self.assertIsNone(row["cells"]["sanskrit"]["lowest"])
+        listed = {(r["lecture"], r["language"]): r for r in views.lecture_table(tables)}
+        self.assertEqual(listed[("A Lecture", "English")]["awaiting_review"], "2 in 1 pair")
+
+    def test_the_lecture_page_says_what_awaits_review_beside_its_counts(self):
+        write_tables(self.folder, stops=[*STOPS, self.both_fine()])
+        write_clips(self.clips)
+        found = views.tape(views.load(self.folder), LECTURE, clips=self.clips)
+        self.assertEqual(found["awaiting"], ["English: 5 errors in 11 words, 2 awaiting review "
+                                             "in 1 distinct pair",
+                                             "Sanskrit: 0 errors in 2 words, none awaiting review"])
+        point = next(p for p in found["points"] if p["stop"] == "0008")
+        self.assertIn("1 awaiting review", point["hover"])
+        published = views.tape(views.load(self.folder), LECTURE, clips=self.clips,
+                               marks="published")
+        self.assertEqual(published["awaiting"], [])
 
     def test_a_stop_sent_back_is_its_own_place_and_says_why(self):
         write_tables(self.folder, stops=[*STOPS, stop(
             "0008", 40.0, counts_in="sent-back", answer="both-right", kind="word-disagreement",
             settled="later", published="later", elevenlabs="latter", words_settled=1,
-            el_errors=1, el_errors_import=1, el_errors_forgiven=0, forgiven=[],
-            not_recognised=[])])
+            el_errors=1, el_errors_import=1, el_errors_strict=1, el_errors_forgiven=0,
+            el_errors_awaiting=1, forgiven=[],
+            charged=[{"label": "english", "settled": "later", "elevenlabs": "latter",
+                      "errors": 1, "english": "later", "awaiting": True}])])
         tables = views.load(self.folder)
         facts = {fact["label"]: fact for fact in
                  views.stop_detail(tables, f"{LECTURE}/0008")["facts"]}
@@ -1067,7 +1177,7 @@ class LectureText(Folder):
         path.write_text(json.dumps(package), encoding="utf-8")
         self.digest = hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def text(self, schema="eval-tables/0.4", **options):
+    def text(self, schema="eval-tables/0.5", **options):
         write_tables(self.folder, stops=TEXT_STOPS, estimate=False, schema=schema,
                      packages={f"{LECTURE}/v2.json": self.digest})
         return views.lecture_text(views.load(self.folder), LECTURE, packages=self.packages,
@@ -1475,7 +1585,8 @@ class ErrorsByLecture(Folder):
         self.assertEqual([entry["language"] for entry in found["languages"]],
                          list(views.FIGURE_LANGUAGES))
         self.assertEqual([row["lecture"] for row in found["rows"]], [LECTURE, QUIET])
-        self.assertEqual(sorted(found), ["languages", "minimum", "rows", "says"])
+        self.assertEqual(sorted(found), ["forgives", "languages", "minimum", "rows", "says",
+                                         "tick"])
         self.assertEqual(sorted(found["rows"][0]), ["cells", "href", "lecture", "minutes", "short",
                                                     "title"])
         # Hand-counted: 0001 has 2 wrong, 0002 2 invented, 0003 2 missing; 0004 is not the
@@ -1565,10 +1676,27 @@ class ErrorsByLecture(Folder):
         self.assertIn("Lec, English.", english["help"])
         self.assertIn("By the strict alignment, nothing forgiven: 6 errors in 11 words (54.5%): "
                       "2 wrong, 2 missing, 2 invented.", english["help"])
-        self.assertIn("The figure's count, which forgives a romanisation a reader accepts and "
-                      "what the \"both are right\" rules forgive: 5 (45.5%).", english["help"])
+        self.assertIn("The figure's count, which forgives only a pair a person accepted onto the "
+                      "word list and the same word said just outside the stop: 5 (45.5%).",
+                      english["help"])
         sanskrit = cells[(LECTURE, "sanskrit")]
         self.assertIn("1 of 1 stop rests on the owner's trial.", sanskrit["help"])
+
+    def test_strict_first_no_text_says_the_figure_forgives_a_romanisation(self):
+        found, cells = self.chart(minimum=10)
+        shown = json.dumps([found["says"], found["forgives"], found["tick"],
+                            *(cell["help"] for cell in cells.values())])
+        self.assertNotIn("romanisation", shown)
+        self.assertIn("word list", found["says"])
+        self.assertIn("word list", found["tick"])
+
+    def test_older_tables_keep_what_their_figure_forgave(self):
+        found, cells = self.chart(minimum=10, schema="eval-tables/0.3")
+        for said in (found["says"], found["forgives"], found["tick"],
+                     cells[(LECTURE, "english")]["help"]):
+            self.assertIn("romanisation a reader accepts", said)
+        self.assertEqual(cells[(LECTURE, "english")]["awaiting"],
+                         "awaiting review not counted (older tables)")
 
     def test_a_click_opens_the_lecture_where_that_languages_errors_are_thickest(self):
         found, cells = self.chart(stops=[*STOPS, *LONG_STOPS], lectures=[*LECTURES,
@@ -1598,6 +1726,65 @@ class ErrorsByLecture(Folder):
         self.assertNotIn("reviewer-04", shown)
         self.assertNotIn("mukul", shown)
 
+
+class ErrorsAwaitingReview(Folder):
+    """Strict first (tables 0.5): beside every figure on the Errors page, what awaits review in
+    errors and distinct pairs, and the lowest the figure could go with every pair accepted."""
+
+    def chart(self, minimum=100):
+        # 0001's krsna/krishna awaits review; 0002 and 0003 hold nothing that could.
+        first = dict(STOPS[0], el_errors_strict=2, el_errors_awaiting=1, charged=[
+            {"label": "spelling", "settled": "krsna", "elevenlabs": "krishna", "errors": 1,
+             "english": None, "awaiting": True}])
+        rest = [dict(row, el_errors_awaiting=0, charged=[])
+                if row["counts_in"] == "lecturer" and row["el_errors"] is not None else row
+                for row in STOPS[1:]]
+        write_tables(self.folder, stops=[first, *rest], minimum=minimum)
+        found = views.lecture_errors(views.load(self.folder), clips=self.clips)
+        return {(row["lecture"], language): cell
+                for row in found["rows"] for language, cell in row["cells"].items()}
+
+    def test_a_rated_cell_carries_what_awaits_review_and_the_lowest_the_figure_could_go(self):
+        english = self.chart(minimum=10)[(LECTURE, "english")]
+        self.assertEqual((english["awaiting_errors"], english["awaiting_pairs"]), (1, 1))
+        # The figure's 5 errors less the 1 awaiting, over 11 words.
+        self.assertEqual(english["lowest"], "36.4%")
+        self.assertEqual(english["awaiting"], "awaiting 1 in 1 pair, lowest 36.4%")
+        self.assertIn("Awaiting review: 1 error in 1 distinct pair; the lowest the figure could "
+                      "go, every pair accepted: 4 (36.4%).", english["help"])
+
+    def test_under_the_minimum_the_cell_gives_the_count_it_could_fall_to(self):
+        cells = self.chart()
+        english = cells[(LECTURE, "english")]
+        self.assertIsNone(english["lowest"])
+        self.assertEqual(english["awaiting"], "awaiting 1 in 1 pair, lowest 4")
+        self.assertIn("every pair accepted: 4.", english["help"])
+        sanskrit = cells[(LECTURE, "sanskrit")]
+        self.assertEqual(sanskrit["awaiting"], "none awaiting review")
+        # A cell with no figure has nothing beside it.
+        self.assertIsNone(cells[(QUIET, "english")]["awaiting"])
+        self.assertIsNone(cells[(LECTURE, "bengali")]["awaiting"])
+
+    def test_the_errors_charged_tile_and_the_confused_words_say_what_awaits_review(self):
+        self.chart()
+        found = views.confused_pairs(views.load(self.folder), "english")
+        self.assertEqual((found["el_errors"], found["awaiting_errors"], found["awaiting_pairs"]),
+                         (5, 1, 1))
+        self.assertEqual(found["charged"],
+                         "the figure's count; awaiting review 1 in 1 pair, lowest 4")
+        marked = {(row["said"], row["written"]): row["awaiting"] for row in found["rows"]}
+        self.assertEqual(marked, {("krsna", "krishna"): "yes", ("sutras", "sutra"): ""})
+        self.assertIn("figure charges it until", found["note"])
+        self.assertNotIn("usually forgives", found["note"])
+
+    def test_older_tables_say_the_tile_and_table_count_nothing_awaiting(self):
+        write_tables(self.folder, schema="eval-tables/0.3")
+        found = views.confused_pairs(views.load(self.folder), "english")
+        self.assertIsNone(found["awaiting_errors"])
+        self.assertEqual(found["charged"], "what the figure counts; awaiting review not counted "
+                                           "(older tables)")
+        self.assertIn("usually forgives", found["note"])
+        self.assertTrue(all(row["awaiting"] is None for row in found["rows"]))
 
 class SaidMarked(unittest.TestCase):
     def test_what_was_said_is_marked_and_written_words_nothing_was_said_for_sit_in_place(self):

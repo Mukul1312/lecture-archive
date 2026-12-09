@@ -2333,6 +2333,153 @@ list, to run if the lines come back.
      and scroll to "two readings";
    - stop the app, then `git switch import-counts-only-what-was-heard`.
 
+## 2s. Update, 9 December 2026: tables 0.5, strict first (its own chat)
+
+**Tables 0.4 was built and never written.** Its charge-back (commit `6d1dcc9`) passed its tests,
+and then Mukul decided strict first. That commit stays as a tested checkpoint; the 0.4 format is
+refused by the app.
+
+**What Mukul decided, 9 December, evening (review figures only).**
+
+- **No scorer allowance.** Every difference left after the scorer's normalisation is charged. The
+  bake-off is untouched: `scripts/transcript_accuracy.py` did not change, and its 69 tests pass.
+- **No forgiving rule.** Spelling, joined and English are labels a sorter gives, not rules that
+  forgive. The SCOWL list stays, to name the English words.
+- **The word list is the only forgiveness**, at every stop. Each entry is accepted by a person,
+  with who, when and evidence. The verse finder's check stays, an English word gives a warning,
+  and the condition "in at least 2 of the 100 lectures" is dropped. The list is empty.
+- **A window** forgives only an identical word said just outside the stop.
+- **Rule 7 stands:** the 56 stops sent back to their reviewer sit out of the figure.
+- **Beside every figure:** the errors awaiting review, their distinct pairs, and the lowest the
+  figure could go if every pair were accepted. A figure never appears without that line.
+
+**How 0.5 counts.**
+
+- `el_errors_strict`: each of SequenceMatcher's unequal blocks, charged at its longer side. It is
+  the bake-off's count with the Indic marks off.
+- `el_errors`, the figure's: strict, less what is forgiven (listed and window).
+  `el_errors_import`, the import's own count with the allowance, is kept only to check the
+  import's results against.
+- Each charged piece gets one label: `spelling`, `joined`, `english` (either of those with an
+  ordinary English word on one side, named), `different` or `one-text`.
+- **Awaiting review:** a spelling, joined or english piece with words on both sides that the
+  verse finder reads as the same. Only these could ever go on the word list. The lowest is
+  (errors − awaiting) / words.
+
+**The figures.** Export 2026-12-07T161906Z, unknown counted as heard, the owner's trial counted,
+the claim "these ten lectures":
+
+| | Strict, before windows | Figure | 95% interval | Awaiting review | Lowest, every pair accepted |
+|---|---|---|---|---|---|
+| English | 1,238 / 23,382 (5.29%) | 1,231 (5.26%) | 2.98% to 9.29% | 223 errors in 116 pairs, 157 stops | 4.31% (2.24% to 8.29%) |
+| Sanskrit | 1,073 / 1,732 (61.95%) | 1,034 (59.70%) | 49.19% to 72.45% | 642 in 185 pairs, 507 stops | 22.63% (18.01% to 28.45%) |
+| Bengali | 238 / 668 (35.63%) | 235 (35.18%) | 23.55% to 52.56% | 120 in 79 pairs, 62 stops | 17.22% (11.75% to 25.23%) |
+
+- **Forgiven:** windows only, 49 (English 7, Sanskrit 39, Bengali 3). Nothing is listed, because
+  the list is empty.
+- **Charged by label:**
+
+  | | spelling | joined | english | different | one-text |
+  |---|---|---|---|---|---|
+  | English | 127 | 37 | 158 | 301 | 608 |
+  | Sanskrit | 595 | 148 | 15 | 102 | 174 |
+  | Bengali | 115 | 12 | 17 | 47 | 44 |
+
+**Against what the brief expected.**
+
+- **The strict counts are the brief's exactly.** The figures are a little lower because the
+  brief's numbers come before windows, which forgive 7, 39 and 3.
+- **"About 266 distinct pairs, krsna/krishna 225"** describes what the import's allowance
+  forgave. Measured, it is 246 distinct pairs and 697 errors, krsna/krishna 223.
+- **What awaits review in the three figures is wider:** 337 distinct pairs and 985 errors (358
+  and 1,017 over every language heard). It includes 172 pairs and 378 errors that the import
+  charged too: caitanya/chaitanya written without marks, joins, and pairs labelled english such
+  as alright/all right, it is/this and these/this.
+- **93 of the allowance's errors do not await review.** The verse finder reads them as different,
+  mostly a dropped visarga (gatah/gata, radhayah/radhaya), so the word list would refuse them; or
+  the sorter put them into a wider piece.
+- **The verse finder reads yaś and yasya as the same** ("s"). That is why a person accepts each
+  entry, and nothing is accepted automatically.
+
+**What was built.**
+
+- `scripts/eval_tables.py`: format 0.5.
+  - The pairs file `awaiting-review.tsv` sits beside the tables. It has one row per distinct pair
+    (spellings, errors, times, label, the verse finder's reading, any English word, languages,
+    lectures, stops, and one example in its sentence).
+  - The manifest's rules and totals give what is forgiven by kind, charged by label and awaiting
+    review.
+- `scripts/eval_forgiven.py`: the sorter and its labels; the word-list loader, at version 2 with
+  the lecture-count condition gone and English words warned of; windows.
+- `scripts/eval_pieces.py` (new, standard library only): `describe` and `awaiting_pairs`, so the
+  pages load in `.venv-eval`.
+- `scripts/eval_estimate.py`: awaiting review beside every figure, with its own lowest and
+  interval, withheld whenever the figure is. The checks that the tables add up now include the
+  strict count and the awaiting errors.
+- `scripts/eval_export_sde.py`: each manifest row carries strict, import, forgiven, awaiting and
+  charged.
+- `scripts/eval_app/`, page by page:
+  - **Overview:** a line under the headline, a box in each tile, and a ring on the forest at
+    each figure's lowest.
+  - **Stop panel:** charged, forgiven, charged by label, and awaiting review.
+  - **Lecture page:** awaiting review per language beside its counts.
+  - **Lectures:** awaiting review and the lowest in each cell. Under 100 words, the lowest is the
+    count the figure could fall to.
+  - **Errors:** a line under each lecture's figure, the "Errors charged" tile, and an "Awaiting"
+    column in the most-confused words.
+
+  Tables 0.3 still load and say awaiting review is not counted; 0.4 is refused.
+- `data/review/forgiven-words.json`: version 2, empty.
+
+**Found on the way, and fixed.**
+
+- **At 0.4 the app could not start in `.venv-eval`.** The views imported `eval_forgiven`, which
+  needs the import, which needs `jsonschema`. `eval_pieces` fixes it, and a test now starts the
+  pages without `jsonschema`.
+- **The Errors page said the figure forgives "a romanisation a reader accepts".** Under 0.5 it
+  does not, so the page's text now follows the tables' format.
+- **The pairs file named a stop twice** when a pair came twice in it ("#0033 #0033"). Fixed, with
+  a test.
+
+**Choices made where the brief was silent, for Mukul to confirm or change.**
+
+1. Windows apply only at "both fine" stops that were not sent back.
+2. The `english` label covers every look-alike with an English word on one side: a spelling, a
+   join, or a join with a word just outside the stop.
+3. The word list applies at sent-back stops too, though those sit out of the figure.
+4. The word list went to version 2, because its conditions changed.
+5. An entry whose two sides are both English words (it is/this) loads with a warning, not a
+   refusal.
+6. On the Overview's forest, English's ring (4.31%) nearly hides under its dot (5.26%).
+
+**Tests:** 328 pass (`eval_forgiven` 59, `eval_tables` 91, `eval_estimate` 54, `eval_export_sde`
+8, `eval_app` 116), and `transcript_accuracy`'s 69.
+
+**Checked in Chrome** on 8061 against a scratch build of the 0.5 tables:
+
+- Overview, its tiles, forest and others table;
+- Lectures, Lecture (summary and tape), a stop panel and its tooltips;
+- Errors (every cell's line, the tiles, the most-confused words);
+- no console errors.
+
+All 28 Errors cells with a figure carry the line, and none overflows.
+
+**Not done here:** nothing has been written under `data/reference` yet, and nothing was pushed.
+
+**Manual check.**
+
+1. `.venv/Scripts/python.exe -m unittest tests.eval_forgiven.test_eval_forgiven tests.eval_tables.test_eval_tables tests.eval_estimate.test_eval_estimate tests.eval_export_sde.test_eval_export_sde tests.eval_app.test_views`
+   should report 328 tests, OK.
+2. Once the 0.5 tables are written under `data/reference` (until then the app reads 0.3 and
+   says awaiting review is not counted), start the app with
+   `.venv-eval/Scripts/python.exe -m scripts.eval_app.app --port 8061` and open
+   `http://127.0.0.1:8061/`. Under the headline, a line gives each language's awaiting
+   review and lowest. Each tile has a grey "Awaiting review" box.
+3. Open Errors. Under every lecture's figure, a muted line reads "awaiting N in P pairs, lowest
+   X". The "Errors charged" tile gives the same for the language picked.
+4. Open a stop from Stops whose answer is "both are right". Its panel lists "Charged, by label"
+   and "Awaiting review".
+
 ## 3. Rules that bind this work
 
 From `AGENTS.md`, ADR-0017, the review contract and today's findings.

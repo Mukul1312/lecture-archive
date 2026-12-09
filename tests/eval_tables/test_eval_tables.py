@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 from scripts import eval_tables
-from scripts.eval_forgiven import EnglishWords, read_word_list
+from scripts.eval_forgiven import KINDS, LABELS, EnglishWords, read_word_list
 from scripts.eval_tables import code_sha256, confidence, near_indic, serialise, write
 from scripts.review_import import import_lecture, tokens
 from scripts.word_errors import split
@@ -228,7 +228,9 @@ class LectureRowTests(TableTests):
         for entry in results["languages"]:
             row = self.lecture(tables, entry["language"])
             errors = {source["source"]: source["errors"] for source in entry["sources"]}
-            self.assertEqual((row["words_heard"], row["share_heard"], row["el_errors"],
+            # `el_errors_import` is the import's count; `el_errors`, what the review figure
+            # charges, is strict (tables 0.5) and need not equal it.
+            self.assertEqual((row["words_heard"], row["share_heard"], row["el_errors_import"],
                               row["pub_errors"]),
                              (entry["reference_words"], entry["checked_share"],
                               errors["elevenlabs"], errors["published"]), entry["language"])
@@ -258,10 +260,13 @@ class LectureRowTests(TableTests):
         english = self.lecture(self.tables(), "english")
         self.assertEqual((english["not_lecturer_stops"], english["not_lecturer_el_errors"]),
                          (1, 8))
-        self.assertEqual(english["el_errors"], 9)               # the import charges all nine
-        self.assertEqual(english["lecturer_el_errors"], 1)      # one is the lecturer's
+        self.assertEqual(english["el_errors_import"], 9)        # the import charges nine
+        # Strict first (tables 0.5): the figure charges `Krishna` for `Kṛṣṇa` too, which the
+        # import's allowance accepts, so ten, and two of them the lecturer's.
+        self.assertEqual(english["el_errors"], 10)
+        self.assertEqual(english["lecturer_el_errors"], 2)
         self.assertEqual((english["lecturer_el_wrong"], english["lecturer_el_missing"],
-                          english["lecturer_el_extra"]), (2, 0, 0))    # strict: Krishna too
+                          english["lecturer_el_extra"]), (2, 0, 0))    # the same strict split
         self.assertEqual(english["lecturer_words"], 21)
 
     def test_a_rate_is_null_under_the_import_s_minimum_never_a_division_by_zero(self):
@@ -292,8 +297,10 @@ class TimingInDoubtTests(TableTests):
         self.assertEqual((english["timing_in_doubt_stops"], english["timing_in_doubt_answered"],
                           english["timing_in_doubt_words"], english["timing_in_doubt_el_errors"]),
                          (1, 1, 7, 1))
-        self.assertEqual((english["lecturer_words"], english["lecturer_el_errors"]), (14, 0))
-        self.assertEqual((english["words_heard"], english["el_errors"]), (21, 9))   # the import's
+        # `Krishna` for `Kṛṣṇa` stays the lecturer's, charged strictly (tables 0.5).
+        self.assertEqual((english["lecturer_words"], english["lecturer_el_errors"]), (14, 1))
+        self.assertEqual((english["words_heard"], english["el_errors"],
+                          english["el_errors_import"]), (21, 10, 9))
         self.assertEqual(tables["manifest"]["timing_in_doubt"],
                          {"listed": 1, "in_this_export": 1, "answered": 1})
 
@@ -397,7 +404,7 @@ class LanguageTableTests(TableTests):
         english = by_language["english"]
         self.assertEqual((english["lectures"], english["lectures_complete"],
                           english["words_heard"], english["el_errors"],
-                          english["not_lecturer_stops"]), (1, 0, 21, 9, 1))
+                          english["not_lecturer_stops"]), (1, 0, 21, 10, 1))
         for entry in by_language.values():
             self.assertEqual((entry["figure"], entry["reason"]), (None, "estimator not built"))
             self.assertFalse([key for key in entry if "rate" in key or "accuracy" in key])
@@ -457,11 +464,12 @@ class ReachTests(TableTests):
                                     packages / LECTURE / "v1.json", revision=REVISION)
         english = next(e for e in results["languages"] if e["language"] == "english")
         row = self.lecture(tables, "english")
-        self.assertEqual((row["words_heard"], row["el_errors"], row["pub_errors"]),
+        self.assertEqual((row["words_heard"], row["el_errors_import"], row["pub_errors"]),
                          (english["reference_words"],
                           *[next(s["errors"] for s in english["sources"] if s["source"] == source)
                             for source in ("elevenlabs", "published")]))
-        self.assertEqual((row["words_heard"], row["el_errors"], row["pub_errors"]), (24, 12, 0))
+        self.assertEqual((row["words_heard"], row["el_errors_import"], row["pub_errors"]),
+                         (24, 12, 0))
 
     def test_a_stop_that_reaches_nothing_says_so_and_one_with_nothing_settled_says_nothing(self):
         tables = self.tables()
@@ -469,7 +477,7 @@ class ReachTests(TableTests):
         self.assertIsNone(self.stop(tables, "0176")["reached"])       # waiting for a decision
 
     def test_the_tables_name_the_format_that_counts_this_way(self):
-        self.assertEqual(self.tables()["manifest"]["schema"], "eval-tables/0.4")
+        self.assertEqual(self.tables()["manifest"]["schema"], "eval-tables/0.5")
 
 
 class ManifestTests(TableTests):
@@ -507,8 +515,8 @@ class ManifestTests(TableTests):
         first = serialise(build(export, packages, revision=REVISION, now=NOW))
         second = serialise(build(export, packages, revision=REVISION, now=NOW))
         self.assertEqual(first, second)
-        self.assertEqual(sorted(first), ["languages.json", "lectures.jsonl", "manifest.json",
-                                         "stops.jsonl"])
+        self.assertEqual(sorted(first), ["awaiting-review.tsv", "languages.json",
+                                         "lectures.jsonl", "manifest.json", "stops.jsonl"])
         later = serialise(build(export, packages, revision=REVISION, now="2026-12-09T00:00:00Z"))
         for name in ("stops.jsonl", "lectures.jsonl", "languages.json"):
             self.assertEqual(first[name], later[name], name)    # only the manifest holds a time
@@ -804,7 +812,7 @@ BOTH_FINE = "dc294336-b667-5762-b36e-8f091845e2e8"      # #0012's answer: "both 
 
 def respell_0012(published: str, elevenlabs: list[str], elevenlabs_after: list[str] | None = None):
     """A package edit: #0012's published word and ElevenLabs's words, so the "both fine" stop
-    charges an error the import does not forgive."""
+    charges an error."""
     def edit(package):
         stop = next(s for s in package["stops"] if s["id"].endswith("#0012"))
         versions = {v["source"]: v for v in stop["versions"]}
@@ -821,10 +829,12 @@ def respell_0012(published: str, elevenlabs: list[str], elevenlabs_after: list[s
     return edit
 
 
-class ForgivenTests(TableTests):
-    """What the figure forgives at a "both fine" stop, and the stops sent back (plan 2l, rules 1
-    to 7, 9 December 2026). `el_errors` is what the figure charges; `el_errors_import` the import's
-    count, which the import's own results are checked against."""
+class StrictFirstTests(TableTests):
+    """Strict first (plan 2s; Mukul, 9 December 2026, evening): the review figure charges every
+    difference left after the scorer's normalisation, forgives only the word list and an
+    identical word just outside a "both fine" stop, and labels the rest. `el_errors` is what the
+    figure charges; `el_errors_import` the import's count, which the import's own results are
+    checked against; `el_errors_strict` the count with nothing forgiven."""
 
     def word_list(self, *entries, version=1):
         path = self.folder / f"words-{len(list(self.folder.glob('words-*')))}.json"
@@ -839,122 +849,181 @@ class ForgivenTests(TableTests):
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
 
-    def test_a_spelling_and_a_window_are_forgiven_and_kept_with_both_spellings(self):
+    def test_the_pairs_file_names_a_stop_once_however_often_the_pair_comes_in_it(self):
+        # In the 7 December export krsna/krishna came twice in one stop, and its row read
+        # "#0033 #0033". `times` counts the occurrences; `stops` names the stops.
+        piece = {"settled": "krsna", "elevenlabs": "krishna", "errors": 1, "label": "spelling",
+                 "english": None, "awaiting": True}
+        first = {"lecture": LECTURE, "stop": "0033", "counted_as": "sanskrit"}
+        second = dict(first, stop="0040")
+        found = eval_tables.awaiting_table([(first, piece, "x"), (first, piece, "x"),
+                                            (second, piece, "y")])
+        self.assertEqual((found[0]["errors"], found[0]["times"], found[0]["lectures"]), (3, 3, 1))
+        self.assertEqual(found[0]["stops"], f"{LECTURE} #0033 #0040")
+
+    def test_a_romanisation_the_scorer_accepts_is_charged_and_awaits_review(self):
+        # The example's own #0012: published `Kṛṣṇa`, ElevenLabs `Krishna`, answered "both fine".
+        # The import's allowance counts no error; strict first charges one.
+        tables = self.tables()
+        row = self.stop(tables, "0012")
+        self.assertEqual((row["settled"], row["elevenlabs"]), ("Kṛṣṇa", "Krishna"))
+        self.assertEqual((row["el_errors_import"], row["el_errors_strict"], row["el_errors"],
+                          row["el_errors_forgiven"], row["el_errors_awaiting"]), (0, 1, 1, 0, 1))
+        self.assertEqual(row["forgiven"], [])
+        self.assertEqual(row["charged"], [
+            {"label": "spelling", "settled": "krsna", "elevenlabs": "krishna", "errors": 1,
+             "english": None, "awaiting": True}])
+        english = self.lecture(tables, "english")
+        self.assertEqual(english["lecturer_el_errors"], english["lecturer_el_errors_import"] + 1)
+        self.assertEqual(english["lecturer_el_charged_spelling"], 1)
+
+    def test_a_spelling_is_charged_and_the_identical_word_outside_the_stop_forgiven(self):
         # Published `Krsna`; ElevenLabs `Krishna consciousness`, the published text's next word.
         tables = self.tables(edit_package=respell_0012(
             "Krsna", ["Krishna", "consciousness"], ["and", "in", "other", "words,", "desiring"]))
         row = self.stop(tables, "0012")
-        self.assertEqual((row["el_errors_import"], row["el_errors_forgiven"], row["el_errors"]),
-                         (2, 2, 0))
+        self.assertEqual((row["el_errors_import"], row["el_errors_strict"],
+                          row["el_errors_forgiven"], row["el_errors"]), (2, 2, 1, 1))
         self.assertEqual(row["forgiven"], [
-            {"kind": "spelling", "settled": "krsna", "elevenlabs": "krishna", "errors": 1},
             {"kind": "window", "settled": "", "elevenlabs": "consciousness", "errors": 1}])
-        self.assertEqual(row["not_recognised"], [])
+        self.assertEqual([(p["label"], p["awaiting"]) for p in row["charged"]],
+                         [("spelling", True)])
         english = self.lecture(tables, "english")
-        self.assertEqual((english["lecturer_el_errors_import"], english["lecturer_el_errors"],
-                          english["lecturer_el_forgiven"], english["lecturer_el_forgiven_spelling"],
-                          english["lecturer_el_forgiven_window"],
-                          english["lecturer_el_forgiven_joined"],
-                          english["lecturer_el_forgiven_listed"]), (3, 1, 2, 1, 1, 0, 0))
-        # (#0088 charges the third: `we'll` for `you'll`.)
-        self.assertEqual((english["el_errors_import"], english["el_errors"]), (11, 9))
+        self.assertEqual((english["lecturer_el_forgiven"], english["lecturer_el_forgiven_window"],
+                          english["lecturer_el_forgiven_listed"]), (1, 1, 0))
+        self.assertEqual(english["lecturer_el_errors_strict"],
+                         english["lecturer_el_errors"] + english["lecturer_el_forgiven"])
         by_language = {e["language"]: e for e in tables["languages"]["languages"]}
-        self.assertEqual(by_language["english"]["lecturer_el_forgiven"], 2)
+        self.assertEqual(by_language["english"]["lecturer_el_forgiven"], 1)
 
-    def test_a_difference_the_rule_does_not_recognise_stays_charged_and_is_listed(self):
+    def test_a_different_word_is_charged_and_does_not_await_review(self):
         tables = self.tables(edit_package=respell_0012("Krsna", ["Christ"]))
         row = self.stop(tables, "0012")
-        self.assertEqual((row["el_errors_import"], row["el_errors"], row["forgiven"]), (1, 1, []))
-        self.assertEqual(row["not_recognised"], [
-            {"sort": "different", "settled": "krsna", "elevenlabs": "christ", "errors": 1,
-             "held": None}])
-        english = self.lecture(tables, "english")
-        self.assertEqual((english["lecturer_not_recognised_stops"],
-                          english["lecturer_not_recognised_errors"]), (1, 1))
+        self.assertEqual((row["el_errors_import"], row["el_errors"], row["forgiven"],
+                          row["el_errors_awaiting"]), (1, 1, [], 0))
+        self.assertEqual(row["charged"], [
+            {"label": "different", "settled": "krsna", "elevenlabs": "christ", "errors": 1,
+             "english": None, "awaiting": False}])
 
-    def test_an_english_word_holds_a_pair_and_the_tables_count_it(self):
-        # Step B: `then / than` is two English words, though the rule sees one spelling.
+    def test_an_english_word_labels_a_pair_and_names_the_word(self):
         tables = self.tables(edit_package=respell_0012("then", ["than"]))
         row = self.stop(tables, "0012")
-        self.assertEqual((row["el_errors_import"], row["el_errors"], row["forgiven"]), (1, 1, []))
-        self.assertEqual(row["not_recognised"], [
-            {"sort": "spelling", "settled": "then", "elevenlabs": "than", "errors": 1,
-             "held": "then"}])
+        self.assertEqual(row["charged"], [
+            {"label": "english", "settled": "then", "elevenlabs": "than", "errors": 1,
+             "english": "then", "awaiting": True}])
+        self.assertEqual(self.lecture(tables, "english")["lecturer_el_charged_english"], 1)
+
+    def test_every_error_is_forgiven_or_charged_under_one_label(self):
+        tables = self.tables(edit_package=respell_0012("then", ["than"]))
+        for row in tables["stops"]:
+            if row["el_errors"] is None:
+                continue
+            self.assertEqual(sum(p["errors"] for p in row["forgiven"] + row["charged"]),
+                             row["el_errors_strict"], row["stop"])
+            self.assertEqual(row["el_errors"], row["el_errors_strict"] - row["el_errors_forgiven"])
         english = self.lecture(tables, "english")
-        self.assertEqual((english["lecturer_held_stops"], english["lecturer_held_errors"],
-                          english["lecturer_not_recognised_errors"]), (1, 1, 1))
-        by_language = {e["language"]: e for e in tables["languages"]["languages"]}
-        self.assertEqual(by_language["english"]["lecturer_held_errors"], 1)
-        self.assertEqual(tables["manifest"]["held_errors"], 1)
+        self.assertEqual(sum(english[f"lecturer_el_charged_{label}"] for label in LABELS),
+                         english["lecturer_el_errors"])
 
-    def test_an_english_word_the_scorer_accepts_is_charged_back_and_counted(self):
-        # The scorer accepts `ram` as a romanisation of `Rāma`, so the import charges nothing;
-        # `ram` is an ordinary English word, so the review figures charge it back.
-        english = EnglishWords.of(TEST_ENGLISH.words | {"ram"}, source="the tables' tests")
-        # `Kṛṣṇa / Krishna` is accepted the same way and is no English word: it stays accepted.
-        plain = self.tables("plain", edit_package=respell_0012("Kṛṣṇa", ["Krishna"]),
-                            english=english)
-        self.assertEqual(self.stop(plain, "0012")["el_errors"], 0)
-        tables = self.tables("ram", edit_package=respell_0012("Rāma", ["ram"]), english=english)
-        row = self.stop(tables, "0012")
-        self.assertEqual((row["el_errors_import"], row["el_errors_forgiven"],
-                          row["el_errors_charged_back"], row["el_errors"]), (0, 0, 1, 1))
-        self.assertEqual(row["not_recognised"], [
-            {"sort": "romanisation", "settled": "rama", "elevenlabs": "ram", "errors": 1,
-             "held": "ram"}])
-        lecture, before = self.lecture(tables, "english"), self.lecture(plain, "english")
-        self.assertEqual((lecture["lecturer_el_charged_back"], lecture["lecturer_held_errors"],
-                          lecture["lecturer_el_errors"]),
-                         (1, 1, before["lecturer_el_errors"] + 1))
-        self.assertEqual(lecture["lecturer_el_errors_import"], before["lecturer_el_errors_import"])
+    def test_the_lecture_and_language_rows_carry_what_awaits_review(self):
+        # #0040 (Sanskrit) holds `yaś / yasya` (1 error) and `karmabhiḥ / karma bhih` (2 errors,
+        # one pair). Respelling #0012 (English) to `yaś / yasya` puts that pair at a second stop,
+        # in another language.
+        tables = self.tables(edit_package=respell_0012("yaś", ["yasya"]))
+        for language, expected in (("english", (1, 1)), ("sanskrit", (3, 2))):
+            lecture = self.lecture(tables, language)
+            awaiting = [p for row in tables["stops"] if row["counts_in"] == "lecturer"
+                        and row["counted_as"] == language for p in row["charged"] or []
+                        if p["awaiting"]]
+            self.assertEqual(lecture["lecturer_awaiting_errors"],
+                             sum(p["errors"] for p in awaiting))
+            self.assertEqual(lecture["lecturer_awaiting_pairs"],
+                             len({(p["settled"], p["elevenlabs"]) for p in awaiting}))
+            self.assertEqual((lecture["lecturer_awaiting_errors"],
+                              lecture["lecturer_awaiting_pairs"]), expected, language)
         by_language = {e["language"]: e for e in tables["languages"]["languages"]}
-        self.assertEqual(by_language["english"]["lecturer_el_charged_back"], 1)
-        self.assertEqual((tables["manifest"]["charged_back_errors"],
-                          tables["manifest"]["held_errors"]), (1, 1))
-        # At a stop sent back too: it forgives nothing, and the charge-back is no forgiving.
-        sent = self.tables("sent", edit_package=respell_0012("Rāma", ["ram"]), english=english,
-                           sent_back=self.sent_back(("v1", "0012", BOTH_FINE)))
-        row = self.stop(sent, "0012")
-        self.assertEqual((row["counts_in"], row["el_errors_charged_back"], row["el_errors"]),
-                         ("sent-back", 1, 1))
+        self.assertEqual((by_language["sanskrit"]["lecturer_awaiting_errors"],
+                          by_language["sanskrit"]["lecturer_awaiting_pairs"]), (3, 2))
+        # Distinct pairs do not add up: `yas / yasya` is one pair in two languages.
+        self.assertEqual(tables["manifest"]["awaiting_review"], {"errors": 4, "pairs": 2})
 
-    def test_the_english_list_is_named_in_the_manifest(self):
+    def test_the_pairs_awaiting_review_are_listed_one_row_a_pair(self):
+        tables = self.tables(edit_package=respell_0012("yaś", ["yasya"]))
+        self.assertEqual([(p["settled"], p["elevenlabs"]) for p in tables["awaiting"]],
+                         [("yas", "yasya"), ("karmabhih", "karma bhih")])
+        pair = tables["awaiting"][0]
+        self.assertEqual((pair["errors"], pair["times"], pair["label"], pair["english"],
+                          pair["languages"], pair["lectures"], pair["stops"]),
+                         (2, 2, "spelling", "", "english 1, sanskrit 1", 1,
+                          f"{LECTURE} #0012 #0040"))
+        # The verse finder reads `yaś` and `yasya` as the same: why a person accepts each entry.
+        self.assertEqual(pair["verse_finder"], "same: s")
+        self.assertIn("[yaś]", pair["example"])
+        self.assertIn("[yasya]", pair["example"])
+        self.assertEqual(tables["awaiting"][1]["label"], "joined")
+        text = serialise(tables)["awaiting-review.tsv"].decode("utf-8")
+        lines = text.splitlines()
+        self.assertEqual(lines[0].split("\t"), list(eval_tables.AWAITING_COLUMNS))
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[1].split("\t")[:4], ["yas", "yasya", "2", "2"])
+
+    def test_a_pair_at_a_stop_outside_the_figure_is_not_listed(self):
+        tables = self.tables(timing_in_doubt=self.timing_list(("v1", "0012")))
+        self.assertEqual([(p["settled"], p["times"], p["stops"]) for p in tables["awaiting"]],
+                         [("karmabhih", 1, f"{LECTURE} #0040"), ("yas", 1, f"{LECTURE} #0040")])
+        self.assertIn("krsna", [p["settled"] for p in self.tables("all")["awaiting"]])
+
+    def test_the_rules_and_the_english_list_are_named_in_the_manifest(self):
         manifest = self.tables()["manifest"]
         self.assertEqual(manifest["inputs"]["english_words"], TEST_ENGLISH.manifest())
-        self.assertIn("english_guard", manifest["rules"])
+        rules = manifest["rules"]
+        self.assertFalse(rules["scorer_allowance"])
+        self.assertEqual(rules["forgiven_kinds"], list(KINDS))
+        self.assertEqual(rules["labels"], list(LABELS))
+        for key in ("strict_first", "window", "awaiting_review"):
+            self.assertIn(key, rules)
 
-    def test_an_export_with_a_both_fine_stop_is_refused_without_the_english_list(self):
+    def test_an_export_is_refused_without_the_english_list(self):
         with self.assertRaisesRegex(ValueError, "English"):
             self.tables(english=None)
 
     def test_the_import_s_own_results_are_still_what_the_rows_are_checked_against(self):
-        # build() refuses rows that do not add up to the import; forgiving must not trip it.
-        tables = self.tables(edit_package=respell_0012("Krsna", ["Krishna"]))
-        self.assertEqual(self.stop(tables, "0012")["el_errors"], 0)
-        self.assertEqual(self.lecture(tables, "english")["el_errors_import"], 10)
+        # build() refuses rows that do not add up to the import; charging strictly must not
+        # trip it.
+        tables = self.tables()
+        self.assertEqual(self.stop(tables, "0012")["el_errors"], 1)
+        self.assertEqual(self.lecture(tables, "english")["el_errors_import"], 9)
 
-    def test_away_from_a_both_fine_stop_nothing_is_forgiven_or_listed(self):
+    def test_away_from_a_both_fine_stop_differences_are_labelled_too(self):
         row = self.stop(self.tables(), "0088")          # chose-version, `we'll` for `you'll`
-        self.assertEqual((row["el_errors_import"], row["el_errors"], row["el_errors_forgiven"],
-                          row["el_errors_charged_back"], row["forgiven"], row["not_recognised"]),
-                         (1, 1, 0, 0, [], []))
+        self.assertEqual((row["el_errors_import"], row["el_errors_strict"], row["el_errors"],
+                          row["el_errors_forgiven"], row["forgiven"]), (1, 1, 1, 0, []))
+        self.assertEqual([(p["label"], p["settled"], p["elevenlabs"]) for p in row["charged"]],
+                         [("different", "you", "we")])
 
-    def test_a_stop_with_nothing_settled_has_no_forgiving(self):
+    def test_a_stop_with_nothing_settled_has_no_counts(self):
         row = self.stop(self.tables(), "0176")
-        for field in ("el_errors_import", "el_errors_forgiven", "el_errors_charged_back",
-                      "forgiven", "not_recognised"):
+        for field in ("el_errors_import", "el_errors_strict", "el_errors_forgiven",
+                      "el_errors_awaiting", "forgiven", "charged"):
             self.assertIsNone(row[field], field)
 
     def test_the_word_list_forgives_at_any_stop_and_its_version_is_in_the_manifest(self):
-        listed = self.word_list({"spellings": ["krsna", "krishna"], "accepted_by": "supervisor",
+        # `yaś / yasya` at #0012, answered "both fine", and at #0040, answered otherwise.
+        listed = self.word_list({"spellings": ["yas", "yasya"], "accepted_by": "supervisor",
                                  "accepted_on": "2026-12-09", "evidence": "a test"}, version=3)
-        tables = self.tables(edit_package=respell_0012("Krsna", ["Krishna"]), word_list=listed)
-        self.assertEqual(self.stop(tables, "0012")["forgiven"], [
-            {"kind": "listed", "settled": "krsna", "elevenlabs": "krishna", "errors": 1}])
-        self.assertEqual(self.lecture(tables, "english")["lecturer_el_forgiven_listed"], 1)
+        tables = self.tables(edit_package=respell_0012("yaś", ["yasya"]), word_list=listed)
+        for serial, left in (("0012", (0, 0)), ("0040", (3, 2))):
+            row = self.stop(tables, serial)
+            self.assertEqual(row["forgiven"], [
+                {"kind": "listed", "settled": "yas", "elevenlabs": "yasya", "errors": 1}])
+            self.assertEqual((row["el_errors"], row["el_errors_awaiting"]), left, serial)
+        for language in ("english", "sanskrit"):
+            self.assertEqual(self.lecture(tables, language)["lecturer_el_forgiven_listed"], 1)
+        self.assertEqual([(p["settled"], p["elevenlabs"]) for p in tables["awaiting"]],
+                         [("karmabhih", "karma bhih")])
         self.assertEqual(tables["manifest"]["inputs"]["word_list"],
                          {"file": listed.file, "version": 3, "sha256": listed.sha256,
-                          "entries": 1})
+                          "entries": 1, "english_checked": False, "warnings": []})
 
     def test_the_empty_word_list_is_named_by_its_version(self):
         tables = self.tables(word_list=self.word_list())
@@ -963,7 +1032,8 @@ class ForgivenTests(TableTests):
 
     def test_without_a_word_list_the_manifest_says_none_was_read(self):
         self.assertEqual(self.tables()["manifest"]["inputs"]["word_list"],
-                         {"file": None, "version": None, "sha256": None, "entries": 0})
+                         {"file": None, "version": None, "sha256": None, "entries": 0,
+                          "english_checked": False, "warnings": []})
 
     def test_a_stop_sent_back_sits_out_of_the_figure_in_its_own_count(self):
         edit = respell_0012("Krsna", ["Christ"])
@@ -984,6 +1054,15 @@ class ForgivenTests(TableTests):
                          {"listed": 1, "in_this_export": 1, "answered_again": 0})
         by_language = {e["language"]: e for e in tables["languages"]["languages"]}
         self.assertEqual(by_language["english"]["sent_back_stops"], 1)
+
+    def test_a_stop_sent_back_forgives_no_window(self):
+        edit = respell_0012("Krsna", ["Krishna", "consciousness"],
+                            ["and", "in", "other", "words,", "desiring"])
+        tables = self.tables(edit_package=edit,
+                             sent_back=self.sent_back(("v1", "0012", BOTH_FINE)))
+        row = self.stop(tables, "0012")
+        self.assertEqual((row["counts_in"], row["el_errors_forgiven"], row["el_errors"]),
+                         ("sent-back", 0, 2))
 
     def test_a_stop_sent_back_and_answered_again_comes_back(self):
         tables = self.tables(sent_back=self.sent_back(("v1", "0012", "an-earlier-answer")))

@@ -11,13 +11,18 @@ look like any other.
 
 **The rate.** ElevenLabs's errors over the words that were said, added up over lectures: total
 errors over total words, never an average of lecture rates. An error is what the tables charge
-(`el_errors`, tables 0.4): the import's count of wrong, missing and extra words, with a
-romanisation a reader accepts forgiven, less what the "both are right" rules forgive (plan
-section 2l: spelling, joined words and windows at a "both fine" stop where the verse finder
-sees both spellings as the same, and the word list at every stop). Each language gives the
-forgiven errors by kind beside its figure, and the differences charged at "both fine" stops that
-the rule does not recognise. English, Sanskrit and Bengali each have their own figure and
-nothing adds them together.
+(`el_errors`, tables 0.5, strict first: Mukul, 9 December 2026, evening): every difference left
+after the scorer's normalisation, less only the word list (spellings a person accepted) and a
+word just outside a "both fine" stop that the other text wrote identically. No allowance of the
+bake-off scorer and no rule forgives anything else. Each language gives the forgiven errors by
+kind beside its figure and the charged ones by the sorter's label. English, Sanskrit and Bengali
+each have their own figure and nothing adds them together.
+
+**Awaiting review, beside every figure.** A charged pair that looks like a spelling, a joining or
+an English word, and that the verse finder reads as the same word, is one a person could accept
+into the word list. Every figure carries `awaiting_review`: how many of its errors are such
+pairs, in how many distinct pairs, at how many stops, and the same figure with all of them
+accepted, the lowest the list could take it. A figure never appears without it.
 
 **What feeds it.** A stop whose `counts_in` is `lecturer` and which holds ElevenLabs's version.
 Every stop that was asked had chance 1 of being heard, so no stop is weighted. That is true only
@@ -51,12 +56,11 @@ would move had other lectures of the same kind been reviewed. It is not a statem
 archive, because these lectures were not drawn from it at random. It knows nothing of reviewer
 error, which nobody has measured.
 
-**"Both are right": what the rules do not forgive is charged, and shown apart.** The import
-settles such a stop as the published words, so ElevenLabs's own wording there is an error of the
-stop although its reviewer accepted it. Since tables 0.4 the rules Mukul decided on 9 December
-2026 forgive the safe kinds there; what is left stays in the figure. Each language says how many
-errors are still charged at these stops and gives the same figure with them taken off too,
-labelled, so the cost of the rules' caution can be read.
+**"Both are right": charged, and shown apart.** The import settles such a stop as the published
+words, so ElevenLabs's own wording there is an error of the stop although its reviewer accepted
+it. Strict first charges it unless the word list or an identical word outside the stop takes it
+off. Each language says how many errors are still charged at these stops and gives the same
+figure with them taken off too, labelled, so what the reviewers accepted can be read beside it.
 
 **Each lecture's pull.** A lecture row gives the rate without that lecture, so a reader can see
 which lectures move the figure and by how much.
@@ -77,7 +81,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from scripts.eval_forgiven import KINDS as FORGIVEN_KINDS
+from scripts.eval_forgiven import KINDS as FORGIVEN_KINDS, LABELS, awaiting_pairs
 from scripts.eval_tables import DONE, EVAL, FORMAT as TABLES_FORMAT, code_sha256
 from scripts.review_import import LANGUAGES, MIN_WORDS
 from scripts.review_package import AGREEMENT_EVERY, MIN_AGREEMENT, REPO
@@ -163,9 +167,29 @@ def interval(units: list[tuple[int, int]], level: float = LEVEL) -> dict:
 
 
 def withheld(figure: dict, reason: str) -> dict:
-    """The same counts with no rate and no interval, and why."""
-    return {**figure, "rate": None, "low": None, "high": None, "rate_reason": reason,
-            "interval_reason": reason}
+    """The same counts with no rate and no interval, and why; its lowest is withheld too."""
+    out = {**figure, "rate": None, "low": None, "high": None, "rate_reason": reason,
+           "interval_reason": reason}
+    if "awaiting_review" in figure:
+        waiting = figure["awaiting_review"]
+        out["awaiting_review"] = {**waiting,
+                                  "if_all_accepted": withheld(waiting["if_all_accepted"], reason)}
+    return out
+
+
+def with_awaiting(units: list[tuple[int, int, int, set, int]], level: float = LEVEL) -> dict:
+    """A figure over lectures given as (errors, words, errors awaiting review, the distinct pairs
+    awaiting review, stops holding one), carrying what awaits review beside it: the errors, the
+    distinct pairs and stops, and the same figure with every pair accepted."""
+    units = [unit for unit in units if unit[1] > 0]
+    figure = interval([(errors, words) for errors, words, *_ in units], level)
+    lowest = interval([(errors - waiting, words) for errors, words, waiting, *_ in units], level)
+    figure["awaiting_review"] = {
+        "errors": sum(unit[2] for unit in units),
+        "pairs": len(set().union(*(unit[3] for unit in units))),
+        "stops": sum(unit[4] for unit in units),
+        "if_all_accepted": lowest}
+    return figure
 
 
 def made_up_lectures(rng: np.random.Generator, *, lectures: int, rate: float, spread: float,
@@ -279,8 +303,8 @@ def check_asked_whole(lecture: str, stops: list[dict]) -> None:
 
 # Per lecture and language: what the stop rows must add up to in `lectures.jsonl`.
 ADDS_UP = ("stops_total", "words_heard", "lecturer_el_words", "lecturer_el_errors",
-           "lecturer_el_errors_import", "lecturer_el_forgiven", "lecturer_el_charged_back",
-           "not_lecturer_stops",
+           "lecturer_el_errors_import", "lecturer_el_errors_strict", "lecturer_el_forgiven",
+           "lecturer_awaiting_errors", "not_lecturer_stops",
            "timing_in_doubt_stops", "timing_in_doubt_words", "sent_back_stops",
            "sent_back_words")
 
@@ -302,24 +326,29 @@ def check_adds_up(stops: list[dict], lectures: list[dict]) -> None:
             tally["sent_back_stops"] += 1
             tally["sent_back_words"] += row["words_settled"]
         if settled and row["el_errors"] is not None:
+            where = f"refused - {row['lecture']} stop {row['stop']}: "
             forgiven = sum(piece["errors"] for piece in row["forgiven"])
-            back = sum(piece["errors"] for piece in row["not_recognised"]
-                       if piece["sort"] == "romanisation")
-            if (row["el_errors_import"] - row["el_errors_forgiven"]
-                    + row["el_errors_charged_back"] != row["el_errors"]
-                    or forgiven != row["el_errors_forgiven"]
-                    or back != row["el_errors_charged_back"]):
-                raise ValueError(f"refused - {row['lecture']} stop {row['stop']}: the import's "
-                                 f"{row['el_errors_import']} errors less the "
-                                 f"{row['el_errors_forgiven']} forgiven (pieces: {forgiven}), "
-                                 f"plus the {row['el_errors_charged_back']} charged back "
-                                 f"(pieces: {back}), are not the {row['el_errors']} charged")
+            if (row["el_errors_strict"] - row["el_errors_forgiven"] != row["el_errors"]
+                    or forgiven != row["el_errors_forgiven"]):
+                raise ValueError(f"{where}the strict count of {row['el_errors_strict']} less the "
+                                 f"{row['el_errors_forgiven']} forgiven (pieces: {forgiven}) is "
+                                 f"not the {row['el_errors']} charged")
+            charged = sum(piece["errors"] for piece in row["charged"])
+            if charged != row["el_errors"] or any(piece["label"] not in LABELS
+                                                  for piece in row["charged"]):
+                raise ValueError(f"{where}its charged pieces under their labels hold {charged} "
+                                 f"errors, not the {row['el_errors']} charged")
+            waiting = sum(piece["errors"] for piece in row["charged"] if piece["awaiting"])
+            if waiting != row["el_errors_awaiting"]:
+                raise ValueError(f"{where}its pieces awaiting review hold {waiting} errors, not "
+                                 f"the {row['el_errors_awaiting']} it says")
         if settled and row["counts_in"] == "lecturer" and row["el_errors"] is not None:
             tally["lecturer_el_words"] += row["words_settled"]
             tally["lecturer_el_errors"] += row["el_errors"]
             tally["lecturer_el_errors_import"] += row["el_errors_import"]
+            tally["lecturer_el_errors_strict"] += row["el_errors_strict"]
             tally["lecturer_el_forgiven"] += row["el_errors_forgiven"]
-            tally["lecturer_el_charged_back"] += row["el_errors_charged_back"]
+            tally["lecturer_awaiting_errors"] += row["el_errors_awaiting"]
     theirs = {(row["lecture"], row["language"]): row for row in lectures}
     for key in sorted(set(mine) - set(theirs)):
         raise ValueError(f"refused - {key[0]}: the stop table has {key[1]} stops and the "
@@ -446,6 +475,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             continue
         lectures, units, whole_units, accepted_units, part = [], [], [], [], []
         both = {"stops": 0, "stops_charging_an_error": 0, "errors": 0}
+        charged = dict.fromkeys(LABELS, 0)
         words = dict.fromkeys(("in_the_lectures", "in_the_figure", "in_the_figure_from_the_owners_trial",
                                "no_elevenlabs_version", "timing_in_doubt", "not_played",
                                "sent_back",
@@ -456,12 +486,13 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
         unheard = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
         back = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
         forgiven = dict.fromkeys(("stops", "errors", *FORGIVEN_KINDS), 0)
-        unrecognised = {"stops": 0, "errors": 0, "held": 0, "charged_back": 0}
         nothing = {"stops": 0, "unanswered": 0, "answered_without_text": 0}
         for row in rows:
             mine = [stop for stop in by_lecture.get(row["lecture"], [])
                     if stop["counted_as"] == name]
             errors = heard = accepted = 0
+            # Stops in the figure: all of them, and those not answered "both are right".
+            inside, off_both = [], []
             for stop in mine:
                 asked, settled = stop["words_asked"], stop["words_settled"] or 0
                 if stop["timing_in_doubt"]:
@@ -499,20 +530,19 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                 else:
                     errors += stop["el_errors"]
                     heard += settled
+                    inside.append(stop)
                     forgiven["stops"] += stop["el_errors_forgiven"] > 0
                     forgiven["errors"] += stop["el_errors_forgiven"]
                     for piece in stop["forgiven"]:
                         forgiven[piece["kind"]] += piece["errors"]
-                    left = sum(piece["errors"] for piece in stop["not_recognised"])
-                    unrecognised["stops"] += left > 0
-                    unrecognised["errors"] += left
-                    unrecognised["held"] += sum(piece["errors"] for piece in stop["not_recognised"]
-                                                if piece["held"])
-                    unrecognised["charged_back"] += stop["el_errors_charged_back"]
+                    for piece in stop["charged"]:
+                        charged[piece["label"]] += piece["errors"]
                     if stop["answer"] == "both-right":
                         accepted += stop["el_errors"]
                         both["stops"] += 1
                         both["stops_charging_an_error"] += stop["el_errors"] > 0
+                    else:
+                        off_both.append(stop)
                     words["in_the_figure_from_the_owners_trial"] += (
                         settled if stop["trial_answer"] else 0)
             words["in_the_lectures"] += row["words_total"]
@@ -520,11 +550,15 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             words["no_stop_asks_about"] += row["words_unasked"]
             where = tapes.get(row["lecture"])
             whole = where is not None and where["unanswered"] == 0
-            units.append((errors, heard))
-            accepted_units.append((errors - accepted, heard))
+            waiting = lambda chosen: (sum(stop["el_errors_awaiting"] for stop in chosen),
+                                      awaiting_pairs(chosen),
+                                      sum(1 for stop in chosen if stop["el_errors_awaiting"]))
+            unit = (errors, heard, *waiting(inside))
+            units.append(unit)
+            accepted_units.append((errors - accepted, heard, *waiting(off_both)))
             both["errors"] += accepted
             if whole:
-                whole_units.append((errors, heard))
+                whole_units.append(unit)
             elif heard:
                 part.append(row)
             lectures.append({
@@ -534,6 +568,9 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                 "rate": round(errors / heard, 4) if heard >= MIN_WORDS else None,
                 "rate_reason": None if heard >= MIN_WORDS else
                 f"too few words: {plural(heard, 'word')}, and a rate needs {MIN_WORDS}",
+                "awaiting_errors": unit[2], "awaiting_pairs": len(unit[3]),
+                "rate_if_all_accepted": round((errors - unit[2]) / heard, 4)
+                if heard >= MIN_WORDS else None,
                 "words_in_the_lecture": row["words_total"],
                 "share_in_the_figure": round(heard / row["words_total"], 3)
                 if row["words_total"] else 0.0})
@@ -544,8 +581,8 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                              f"are not the sum of the places they were put ({placed})")
         words["share_in_the_figure"] = (round(words["in_the_figure"] / words["in_the_lectures"], 3)
                                         if words["in_the_lectures"] else 0.0)
-        figure, whole_only = interval(units), interval(whole_units)
-        if_accepted = interval(accepted_units)
+        figure, whole_only = with_awaiting(units), with_awaiting(whole_units)
+        if_accepted = with_awaiting(accepted_units)
         reason = NO_RATE.get(name) or (NO_ARCHIVE if claim == "archive" else None)
         if reason:
             figure, whole_only = withheld(figure, reason), withheld(whole_only, reason)
@@ -558,7 +595,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                    "not_played": unheard, "sent_back": back, "nothing_settled": nothing}
         entries.append({
             "language": name, "figure": figure, "whole_lectures_only": whole_only,
-            "forgiven": forgiven, "not_recognised": unrecognised,
+            "forgiven": forgiven, "charged": charged,
             "answered_both_are_right": {**both, "figure_if_not_errors": if_accepted},
             "pass_mark": None, "pass_mark_reason": NO_PASS_MARK.get(name, PASS_MARK_NOT_SET),
             "words": words, "outside_the_figure": outside,
@@ -577,11 +614,10 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             "unknown_stops_counted_as_heard": rules.get("unknown_stops_counted_as_heard"),
             "trial_ids": rules.get("trial_ids"),
             "trial_ids_confirmed": rules.get("trial_ids_confirmed"),
-            "error": "what the tables charge (el_errors): the import's count of wrong, missing "
-                     "and extra words, with a romanisation a reader accepts forgiven, less what "
-                     "the 'both are right' rules forgive (plan section 2l): spelling, joined "
-                     "words and windows at 'both fine' stops where the verse finder sees both "
-                     "spellings as the same, and the word list at every stop",
+            "error": "what the tables charge (el_errors, tables 0.5, strict first): every "
+                     "difference left after the scorer's normalisation, less the word list at "
+                     "every stop and a word just outside a 'both fine' stop that the other text "
+                     "wrote identically; no scorer allowance and no other rule forgives",
             "word_list": word_list,
             "rate": "total errors over total words said, added up over lectures; each stop "
                     "counts once and no lecture is scaled up",
@@ -598,23 +634,23 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             "part_answered_lectures": "A lecture answered in part counts for the words heard in "
                                       "it and is not scaled up. whole_lectures_only is the same "
                                       "figure without those lectures.",
-            "forgiven": "Errors of the import's count that the 'both are right' rules forgive in "
-                        "the figure, by kind: spelling, joined, window, listed. Not charged.",
-            "not_recognised": "Differences at 'both fine' stops the rule does not recognise: "
-                              "charged, and listed on each stop for a person to read. held is "
-                              "the part held for an ordinary English word (the English guard): "
-                              "what the rule would forgive but for it, and charged_back, where "
-                              "the bake-off scorer's allowance accepted an ordinary English word "
-                              "as a romanisation of a word written with diacritics. charged_back "
-                              "is charged at every stop and is not in the import's count; the "
-                              "bake-off scorer is not changed.",
+            "forgiven": "Differences taken off the strict count, by kind: listed (the word "
+                        "list, spellings a person accepted) and window (a word the other text "
+                        "wrote identically just outside a 'both fine' stop). Not charged.",
+            "charged": "The charged errors by the sorter's label: spelling, joined and english "
+                       "(an ordinary English word on one side) look alike; different and "
+                       "one-text do not. A label forgives nothing.",
+            "awaiting_review": "On every figure: the charged errors a person could accept into "
+                               "the word list (labelled spelling, joined or english, and read as "
+                               "the same word by the verse finder), their distinct pairs and "
+                               "stops, and if_all_accepted, the same figure with every one of "
+                               "them accepted: the lowest the word list could take it.",
             "answered_both_are_right": "At a stop answered \"both are right\" the import settles "
                                        "the published words, so ElevenLabs's own wording there "
                                        "is counted as an error although the reviewer accepted "
-                                       "it. The rules forgive the safe kinds; errors is what "
-                                       "is still charged there. figure_if_not_errors is the "
-                                       "same figure with those taken off too and nothing else "
-                                       "changed."},
+                                       "it. errors is what is still charged there. "
+                                       "figure_if_not_errors is the same figure with those "
+                                       "taken off too and nothing else changed."},
         "interval_check": check,
         "languages": entries}
 
@@ -667,6 +703,25 @@ def print_check(rows: list[dict]) -> None:
               f"   {row['made_up']}")
 
 
+def rate_text(figure: dict) -> str:
+    """A figure's rate and interval, or why there is none."""
+    if figure["rate"] is None:
+        return f"no rate: {figure['rate_reason']}"
+    if figure["low"] is None:
+        return f"{100 * figure['rate']:.2f}%; no interval: {figure['interval_reason']}"
+    return (f"{100 * figure['rate']:.2f}%, interval {100 * figure['low']:.2f}% to "
+            f"{100 * figure['high']:.2f}%")
+
+
+def awaiting_text(figure: dict) -> str:
+    """The line that goes beside every figure: what awaits review, and how low it could go."""
+    waiting = figure["awaiting_review"]
+    lowest = waiting["if_all_accepted"]
+    return (f"awaiting review: {waiting['errors']:,} errors in "
+            f"{plural(waiting['pairs'], 'distinct pair')} at {plural(waiting['stops'], 'stop')}; "
+            f"if every pair were accepted: {rate_text(lowest)} ({lowest['errors']:,} errors)")
+
+
 def print_figures(result: dict) -> None:
     rules = result["rules"]
     print(f"export {result['export']}{' (TRIAL)' if result['trial'] else ''}; claim: "
@@ -681,16 +736,8 @@ def print_figures(result: dict) -> None:
                                "are not errors: ", both["figure_if_not_errors"])):
             line = (f"{figure['errors']:,} errors in {figure['words']:,} words, "
                     f"{plural(figure['lectures'], 'lecture')}")
-            if figure["rate"] is None:
-                print(f"{title or entry['language'].upper() + ': '}no rate ({line}): "
-                      f"{figure['rate_reason']}")
-            elif figure["low"] is None:
-                print(f"{title or entry['language'].upper() + ': '}{100 * figure['rate']:.2f}% "
-                      f"({line}); no interval: {figure['interval_reason']}")
-            else:
-                print(f"{title or entry['language'].upper() + ': '}{100 * figure['rate']:.2f}%, "
-                      f"interval {100 * figure['low']:.2f}% to {100 * figure['high']:.2f}% "
-                      f"({line})")
+            print(f"{title or entry['language'].upper() + ': '}{rate_text(figure)} ({line})")
+            print(f"    {awaiting_text(figure)}")
         words = entry["words"]
         print(f"  in the figure: {words['in_the_figure']:,} of {words['in_the_lectures']:,} words "
               f"in these lectures ({words['share_in_the_figure']:.1%})")
@@ -703,8 +750,11 @@ def print_figures(result: dict) -> None:
             rate = "    -  " if row["rate"] is None else f"{100 * row['rate']:6.2f}%"
             rest = ("" if row["rate_without_it"] is None
                     else f"without it {100 * row['rate_without_it']:5.2f}%")
+            lowest = ("" if row["rate_if_all_accepted"] is None
+                      else f", lowest {100 * row['rate_if_all_accepted']:.2f}%")
             print(f"    {rate} {row['errors']:5} / {row['words']:5}  {row['lecture'][:40]:40} "
-                  f"{rest:18}{note}")
+                  f"{rest:18} awaiting review {row['awaiting_errors']} in "
+                  f"{plural(row['awaiting_pairs'], 'pair')}{lowest}{note}")
         for sentence in entry["leaves_out"]:
             print(f"  - {sentence}")
 

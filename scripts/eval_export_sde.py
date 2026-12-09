@@ -21,11 +21,13 @@ Nothing is counted here. Every count is the tables'.
 text and `pred_text` ElevenLabs's, each as the folded tokens the tables counted, joined by one
 space: split, they give back those tokens, and its count equals `strict_wrong + strict_missing +
 strict_extra`, the cheapest alignment with nothing forgiven. `our_errors` is the count the
-evaluation uses: in tables 0.4 the import's count (`our_errors_import`, a romanisation a reader
-accepts forgiven) less what the "both are right" rules forgive (`our_errors_forgiven`, each
-piece in `forgiven` as `kind: settled / elevenlabs (errors)`; what those rules leave charged at
-a "both fine" stop is in `not_recognised`). Its WER and CER columns are the strict count; say so
-wherever its screen is shown.
+evaluation uses: in tables 0.5, strict first, the strict count (`our_errors_strict`) less the
+word list and identical words just outside a "both fine" stop (`our_errors_forgiven`, each piece
+in `forgiven` as `kind: settled / elevenlabs (errors)`). Every charged error is in `charged`
+under the sorter's label, and `our_errors_awaiting` is the part a person could still accept into
+the word list. `our_errors_import` is the import's count, with the bake-off scorer's allowance.
+Its WER and CER columns are the strict count before the word list and windows; say so wherever
+its screen is shown.
 
 `pred_text_published` is the published text, folded. Where the published text has no words at a
 stop (a single-version stop) it is empty, so the explorer counts every word there as missing from
@@ -123,10 +125,12 @@ def manifest_row(row: dict, audio: str, seconds: float) -> dict:
         "kind": row["kind"], "answer": row["answer"], "counts_in": row["counts_in"],
         "by_role": row["by_role"], "trial": row["trial"], "trial_answer": row["trial_answer"],
         "published_present": row["published"] is not None,
-        "our_errors": row["el_errors"], "our_errors_import": row.get("el_errors_import"),
+        "our_errors": row["el_errors"], "our_errors_strict": row.get("el_errors_strict"),
+        "our_errors_import": row.get("el_errors_import"),
         "our_errors_forgiven": row.get("el_errors_forgiven"),
+        "our_errors_awaiting": row.get("el_errors_awaiting"),
         "forgiven": pieces(row.get("forgiven"), "kind"),
-        "not_recognised": pieces(row.get("not_recognised"), "sort"),
+        "charged": pieces(row.get("charged"), "label"),
         "strict_wrong": row["el_wrong"],
         "strict_missing": row["el_missing"], "strict_extra": row["el_extra"],
         "folded_letter_errors": row["el_letter_errors"], "near_indic": row["near_indic"],

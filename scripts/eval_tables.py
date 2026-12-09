@@ -3,9 +3,9 @@
     .venv/Scripts/python.exe -m scripts.eval_tables                    # the newest local export
     .venv/Scripts/python.exe -m scripts.eval_tables data/reference/review/exports/<folder>
 
-It writes four files to `data/reference/review/eval/<export>/` (git-ignored): `stops.jsonl`,
-`lectures.jsonl`, `languages.json` and `manifest.json`. Every screen of the evaluation reads these
-and counts nothing itself (plan of 29 November 2026, section 4).
+It writes five files to `data/reference/review/eval/<export>/` (git-ignored): `stops.jsonl`,
+`lectures.jsonl`, `languages.json`, `manifest.json` and `awaiting-review.tsv`. Every screen of the
+evaluation reads these and counts nothing itself (plan of 29 November 2026, section 4).
 
 **Built on the tested import.** Each lecture goes through `review_import.import_lecture` first, so
 an export that fails the import's checks is refused here too. The stop rows are then added up and
@@ -22,7 +22,7 @@ are refused, never written.
 - `timing-in-doubt`: the stop is on the list of stops whose clip may not play the words it asks
   about, so its answer may be about other words. It and its answer stay out of the lecturer's
   figures, whatever the answer was (Mukul, 7 December 2026).
-- `sent-back` (tables 0.4): a "both fine" stop whose texts differ by more than spelling, on the
+- `sent-back` (since tables 0.4): a "both fine" stop whose texts differ by more than spelling, on the
   list of stops going back to the same reviewer (plan section 2l, rule 7). It sits out of the
   lecturer's figures in its own count until it is answered again: the list names the answer it
   sends back, so a newer answer brings the stop back. Order: timing in doubt, not played, not
@@ -32,35 +32,42 @@ are refused, never written.
 so they can be checked against the results files. The `lecturer_` columns are what a rate may
 rest on.
 
-**What the figure forgives** (tables 0.4; Mukul, 9 December 2026, the plan's section 2l, rules 1
-to 7; `scripts.eval_forgiven`). `el_errors_import` is the import's count. `el_errors` is what the
-figure charges: the import's count less `el_errors_forgiven`, plus `el_errors_charged_back` (the
-English guard, below). `forgiven` lists each forgiven
-piece with its `kind` (`spelling`, `joined`, `window`, `listed`), both spellings (`settled`,
-`elevenlabs`) and the errors it took off; `not_recognised` lists, at a "both fine" stop, each
-difference the rule does not recognise, charged, with its `sort`, for a person to read. Spelling,
-joined words and windows are forgiven only at a "both fine" stop and only where the verse finder
-sees both spellings as the same; the word list (`inputs.word_list`, its version named) forgives
-at every stop. A stop sent back forgives nothing. The lecture rows count the forgiven errors by
-kind beside the figure (`lecturer_el_forgiven_*`).
+**Strict first** (tables 0.5; Mukul, 9 December 2026, evening; plan section 2s;
+`scripts.eval_forgiven`). It replaces the forgiving rule and the scorer's allowance of tables 0.4,
+for the review figures only. `el_errors_strict` is the scorer's count with nothing forgiven: no
+romanisation is accepted. `el_errors` is what the figure charges: the strict count less
+`el_errors_forgiven`, which only two things forgive, each listed in `forgiven` with its `kind`,
+both spellings (`settled`, `elevenlabs`) and the errors it took off:
 
-**The English guard** (step B, 9 December 2026). Where the rule would take two different spellings
-for one word and either side holds an ordinary English word (`inputs.english_words`, a public
-list named by source, licence and hash), the pair stays charged: it is listed as not recognised
-with `held` naming the English word, and the lecture rows count it (`lecturer_held_*`). The same
-guard covers the bake-off scorer's allowance, at every stop: where the import accepts a
-romanisation of a word written with diacritics and the word ElevenLabs wrote is an ordinary English
-word (`Rāma / ram`), it is charged back, one error each, listed as not recognised with the sort
-`romanisation` and held by the English word (`el_errors_charged_back`, `lecturer_el_charged_back`,
-the manifest's `charged_back_errors`; Mukul, 9 December 2026). The scorer is not changed, so no
-bake-off figure moves. Tables are refused without the list.
+- `listed`: a pair on the word list (`inputs.word_list`, its version named), each entry accepted
+  by a person, at every stop;
+- `window`: at a "both fine" stop, a word in one text only that the other text wrote identically,
+  after the scorer's normalisation, just outside the stop. No near matches.
+
+Every other difference is charged and listed in `charged` with a `label` (`spelling`, `joined`,
+`english`, `different`, `one-text`), the ordinary English word that gave the label `english`
+(`inputs.english_words`, a public list named by source, licence and hash), and `awaiting`: the
+pair looks like one word written two ways and the verse finder sees both spellings as the same,
+so the word list could take it and it awaits a person's review. `el_errors_awaiting` adds those
+up. The lecture rows count the forgiven errors by kind (`lecturer_el_forgiven_*`), the charged
+ones by label (`lecturer_el_charged_*`), and what awaits review (`lecturer_awaiting_errors`, and
+`lecturer_awaiting_pairs`, the distinct pairs, which do not add up across lectures). A stop sent
+back forgives no window. Tables are refused without the English list. The bake-off scorer is not
+changed, so no bake-off figure moves.
+
+**The pairs awaiting review** (`awaiting-review.tsv`): one row per distinct pair awaiting review
+at a stop behind a figure (`counts_in` `lecturer`), with both spellings, its errors and how many
+times it was charged, the label, what the verse finder sees, any English word, the languages, the
+lectures and stops, and one example in its sentence. It is what a person reviews to put pairs on
+the word list.
 
 **One definition of an error.** `el_errors_import` is the import's count: wrong, missing and extra
-words with a romanisation a reader accepts forgiven. `el_errors_strict` is the scorer's count with
-nothing forgiven, and `el_wrong`, `el_missing`, `el_extra` split the strict errors three ways by
-the cheapest alignment (`scripts.word_errors`). The scorer's alignment is not the cheapest one, so
-the two strict counts can differ; the manifest's `counters_disagree` is the number of stops where
-they do. `el_letter_errors` counts folded letters: a diacritic dropped is not an error there.
+words with a romanisation a reader accepts forgiven, which the stop rows are checked against.
+`el_errors_strict` is the scorer's count with nothing forgiven, and `el_wrong`, `el_missing`,
+`el_extra` split the strict errors three ways by the cheapest alignment (`scripts.word_errors`).
+The scorer's alignment is not the cheapest one, so the two strict counts can differ; the
+manifest's `counters_disagree` is the number of stops where they do. `el_letter_errors` counts
+folded letters: a diacritic dropped is not an error there.
 
 **Words a settled text holds beyond its stop's own** (tables 0.3; Mukul, 8 December 2026, the
 plan's section 2j, decision 7) are counted as the import counts them (`review_import.counted_stop`,
@@ -129,9 +136,10 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.eval_forgiven import (EMPTY, KINDS, EnglishWords, WordList, forgive,
-                                   read_english_words, read_word_list)
+from scripts.eval_forgiven import (EMPTY, KINDS, LABELS, EnglishWords, WordList, awaiting_pairs,
+                                   forgive, read_english_words, read_word_list)
 from scripts.eval_forgiven import context as edge_context
+from scripts.verse_match import skeleton as verse_skeleton
 from scripts.review_contract import APPLIED, DONE, language_missing, read_items, stop_complete
 from scripts.review_findings import classify
 from scripts.reaching_words import Reached
@@ -141,7 +149,7 @@ from scripts.review_package import OUT as PACKAGES, REPO, git
 from scripts.transcript_accuracy import score
 from scripts.word_errors import letter_errors, rate, split
 
-FORMAT = "eval-tables/0.4"
+FORMAT = "eval-tables/0.5"
 EVAL = REPO / "data/reference/review/eval"
 HOSTED = REPO / "data/reference/analysis/hosted/elevenlabs"
 TIMING_IN_DOUBT = REPO / "data/reference/review/timing-in-doubt-2026-12-07.tsv"
@@ -160,6 +168,10 @@ CODE_FILES = ("scripts/eval_tables.py", "scripts/word_errors.py", "scripts/revie
               "scripts/review_contract.py", "scripts/review_findings.py",
               "scripts/transcript_accuracy.py", "scripts/reaching_words.py",
               "scripts/eval_forgiven.py", "scripts/verse_match.py")
+# The pairs awaiting review, one row a pair, written beside the tables for a person to review.
+AWAITING_FILE = "awaiting-review.tsv"
+AWAITING_COLUMNS = ("settled", "elevenlabs", "errors", "times", "label", "verse_finder",
+                    "english", "languages", "lectures", "stops", "example")
 
 
 def sha256(path: Path) -> str:
@@ -351,7 +363,8 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
     what `listening` says of it; both are None when no answer counts. `reached` is the answer's
     words beyond the stop's own (`review_import.reached_words`). `sent_back` says the list of
     stops sent back names this stop's answer; `word_list` is the list of accepted spellings and
-    `english` the English guard's words, which a "both fine" stop cannot do without.
+    `english` the English words the labels name, which no stop with ElevenLabs's words can do
+    without.
     """
     versions = {v["source"]: v["words"] for v in stop["versions"]}
     own = {source: [w["text"] for w in listed] for source, listed in versions.items()}
@@ -363,8 +376,7 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
                       else (None, own))
 
     counts = dict.fromkeys(("words_settled", "el_errors", "el_errors_import",
-                            "el_errors_forgiven", "el_errors_charged_back", "forgiven",
-                            "not_recognised",
+                            "el_errors_forgiven", "el_errors_awaiting", "forgiven", "charged",
                             "el_errors_strict", "el_wrong", "el_missing", "el_extra",
                             "letters_settled", "el_letter_errors", "pub_errors"))
     # Only an applied answer can move a stop to another language, as in the import.
@@ -387,18 +399,22 @@ def stop_row(stop: dict, entry: dict, record: dict | None, *, lecture: str, vers
                      ((v["source"], v) for v in stop["versions"])}
             for source in ("published", "elevenlabs"):
                 edges.setdefault(source, edge_context({}))
-            kept = counts_in == "sent-back"          # it forgives nothing until answered again
+            kept = counts_in == "sent-back"          # it forgives no window until answered again
             forgiving = forgive(settled, words["elevenlabs"], contexts=edges,
                                 both_right=kind == "both-right" and not kept,
-                                word_list=EMPTY if kept else word_list, english=english)
-            counts["el_errors"] = forgiving.errors
-            counts["el_errors_forgiven"] = forgiving.forgiven_errors
-            counts["el_errors_charged_back"] = forgiving.charged_back
-            counts["forgiven"] = [piece.as_row() for piece in forgiving.forgiven]
-            counts["not_recognised"] = [piece.as_row() for piece in forgiving.not_recognised]
+                                word_list=word_list, english=english)
             tally = score(reference, marks, written)
             counts["el_errors_strict"] = (tally["wrong"] + tally["missing"] + tally["inserted"]
                                           + tally["near"])
+            if forgiving.errors_strict != counts["el_errors_strict"]:
+                raise ValueError(f"refused - {stop['id']}: the strict count is "
+                                 f"{counts['el_errors_strict']} by the scorer and "
+                                 f"{forgiving.errors_strict} by the sorter")
+            counts["el_errors"] = forgiving.errors
+            counts["el_errors_forgiven"] = forgiving.forgiven_errors
+            counts["el_errors_awaiting"] = forgiving.awaiting_errors
+            counts["forgiven"] = [piece.as_row() for piece in forgiving.forgiven]
+            counts["charged"] = [piece.as_row() for piece in forgiving.charged]
             three = split(reference, written)
             counts["el_wrong"], counts["el_missing"], counts["el_extra"] = (
                 three["wrong"], three["missing"], three["extra"])
@@ -554,10 +570,8 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
         el_rate = rate(total(lecturer, "el_errors"), el_words)
         forgiven = lambda kind: sum(piece["errors"] for row in lecturer
                                     for piece in row["forgiven"] or [] if piece["kind"] == kind)
-        unrecognised = [sum(piece["errors"] for piece in row["not_recognised"] or [])
-                        for row in lecturer]
-        held = [sum(piece["errors"] for piece in row["not_recognised"] or [] if piece["held"])
-                for row in lecturer]
+        charged = lambda label: sum(piece["errors"] for row in lecturer
+                                    for piece in row["charged"] or [] if piece["label"] == label)
         out.append({
             "lecture": lecture["id"], "title": lecture["title"],
             "minutes": round(lecture["duration_seconds"] / 60, 1), "language": language,
@@ -570,6 +584,7 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
             "share_heard": round(min(1.0, words_heard / words_total), 3) if words_total else 0.0,
             "el_errors": total(settled, "el_errors"),
             "el_errors_import": total(settled, "el_errors_import"),
+            "el_errors_strict": total(settled, "el_errors_strict"),
             "el_wrong": total(settled, "el_wrong"),
             "el_missing": total(settled, "el_missing"), "el_extra": total(settled, "el_extra"),
             "pub_errors": total(settled, "pub_errors"),
@@ -590,13 +605,14 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
             "lecturer_el_words": el_words,
             "lecturer_el_errors": total(lecturer, "el_errors"),
             "lecturer_el_errors_import": total(lecturer, "el_errors_import"),
+            "lecturer_el_errors_strict": total(lecturer, "el_errors_strict"),
             "lecturer_el_forgiven": total(lecturer, "el_errors_forgiven"),
             **{f"lecturer_el_forgiven_{kind}": forgiven(kind) for kind in KINDS},
-            "lecturer_el_charged_back": total(lecturer, "el_errors_charged_back"),
-            "lecturer_not_recognised_stops": sum(1 for errors in unrecognised if errors),
-            "lecturer_not_recognised_errors": sum(unrecognised),
-            "lecturer_held_stops": sum(1 for errors in held if errors),
-            "lecturer_held_errors": sum(held),
+            **{f"lecturer_el_charged_{label}": charged(label) for label in LABELS},
+            "lecturer_awaiting_stops": sum(1 for row in lecturer if row["el_errors_awaiting"]),
+            "lecturer_awaiting_errors": total(lecturer, "el_errors_awaiting"),
+            # Distinct pairs: they do not add up across lectures.
+            "lecturer_awaiting_pairs": len(awaiting_pairs(lecturer)),
             "lecturer_el_wrong": total(lecturer, "el_wrong"),
             "lecturer_el_missing": total(lecturer, "el_missing"),
             "lecturer_el_extra": total(lecturer, "el_extra"),
@@ -616,32 +632,93 @@ def lecture_rows(package: dict, accepted: dict, records: list[dict], rows: list[
 
 
 LANGUAGE_SUMS = ("stops_total", "stops_done", "stops_missing_language", "words_total",
-                 "words_heard", "el_errors", "el_errors_import", "pub_errors",
+                 "words_heard", "el_errors", "el_errors_import", "el_errors_strict", "pub_errors",
                  "not_lecturer_stops", "not_lecturer_el_errors", "timing_in_doubt_stops",
                  "timing_in_doubt_answered", "timing_in_doubt_words", "timing_in_doubt_el_errors",
                  "not_played_stops", "not_played_words", "not_played_el_errors",
                  "sent_back_stops", "sent_back_words", "sent_back_el_errors",
                  "neighbouring_clip_stops", "lecturer_stops", "lecturer_words",
                  "lecturer_el_words", "lecturer_el_errors", "lecturer_el_errors_import",
-                 "lecturer_el_forgiven", *(f"lecturer_el_forgiven_{kind}" for kind in KINDS),
-                 "lecturer_el_charged_back", "lecturer_not_recognised_stops", "lecturer_not_recognised_errors",
-                 "lecturer_held_stops", "lecturer_held_errors", "lecturer_el_wrong",
+                 "lecturer_el_errors_strict", "lecturer_el_forgiven",
+                 *(f"lecturer_el_forgiven_{kind}" for kind in KINDS),
+                 *(f"lecturer_el_charged_{label}" for label in LABELS),
+                 "lecturer_awaiting_stops", "lecturer_awaiting_errors", "lecturer_el_wrong",
                  "lecturer_el_missing", "lecturer_el_extra", "lecturer_words_owner_trial",
                  "lecturer_el_errors_owner_trial")
 
 
-def language_table(export: str, lectures: list[dict]) -> dict:
-    """Counts per language over every lecture, and the reason there is no figure yet."""
+def language_table(export: str, lectures: list[dict], stops: list[dict]) -> dict:
+    """Counts per language over every lecture, and the reason there is no figure yet. The
+    distinct pairs awaiting review are counted from the stops, since they do not add up."""
     entries = []
     for language in LANGUAGES:
         rows = [row for row in lectures if row["language"] == language]
         if not rows:
             continue
+        lecturer = [row for row in stops if row["counted_as"] == language
+                    and row["counts_in"] == "lecturer"]
         entries.append({"language": language, "lectures": len(rows),
                         "lectures_complete": sum(1 for row in rows if row["complete"]),
                         **{field: sum(row[field] for row in rows) for field in LANGUAGE_SUMS},
+                        "lecturer_awaiting_pairs": len(awaiting_pairs(lecturer)),
                         "figure": None, "reason": "estimator not built"})
     return {"schema": FORMAT, "export": export, "languages": entries}
+
+
+def _clean(text: str) -> str:
+    """A cell of the pairs file: one line, no tab."""
+    return " ".join(str(text).split())
+
+
+def stop_example(stop: dict, row: dict) -> str:
+    """A stop's two texts in their sentences, the stop's own words in brackets: the checked text
+    with the published version's words around it, and ElevenLabs's with its own."""
+    versions = {version["source"]: version for version in stop["versions"]}
+    around = versions.get("published") or versions.get("elevenlabs") or {}
+    theirs = versions.get("elevenlabs", {})
+    sentence = lambda version, words: " ".join(
+        [*version.get("before", []), f"[{words}]", *version.get("after", [])])
+    return _clean(f"{row['lecture']} #{row['stop']}: checked: "
+                  f"{sentence(around, row['settled'])} | ElevenLabs: "
+                  f"{sentence(theirs, row['elevenlabs'] or '')}")
+
+
+def awaiting_table(found: list[tuple[dict, dict, str]]) -> list[dict]:
+    """The pairs awaiting review, one row a distinct pair, most errors first. `found` holds
+    (stop row, charged piece, the stop's example) for each piece awaiting review at a stop behind
+    a figure."""
+    pairs: dict[tuple[str, str], dict] = {}
+    for row, piece, example in found:
+        entry = pairs.setdefault((piece["settled"], piece["elevenlabs"]), {
+            "settled": piece["settled"], "elevenlabs": piece["elevenlabs"], "errors": 0,
+            "times": 0, "labels": Counter(), "english": Counter(), "languages": Counter(),
+            "stops": {}, "example": example})
+        entry["errors"] += piece["errors"]
+        entry["times"] += 1
+        entry["labels"][piece["label"]] += 1
+        if piece["english"]:
+            entry["english"][piece["english"]] += 1
+        entry["languages"][row["counted_as"]] += piece["errors"]
+        # A dict as an ordered set: a pair twice in one stop names that stop once.
+        entry["stops"].setdefault(row["lecture"], {})[row["stop"]] = None
+    out = []
+    for entry in pairs.values():
+        skeleton = verse_skeleton(entry["settled"])
+        out.append({
+            "settled": entry["settled"], "elevenlabs": entry["elevenlabs"],
+            "errors": entry["errors"], "times": entry["times"],
+            "label": entry["labels"].most_common(1)[0][0],
+            "verse_finder": (f"same: {skeleton}" if skeleton == verse_skeleton(entry["elevenlabs"])
+                             else f"different: {skeleton} / {verse_skeleton(entry['elevenlabs'])}"),
+            "english": ", ".join(entry["english"]),
+            "languages": ", ".join(f"{language} {n}" for language, n in
+                                   entry["languages"].most_common()),
+            "lectures": len(entry["stops"]),
+            "stops": "; ".join(f"{lecture} " + " ".join(f"#{serial}" for serial in serials)
+                               for lecture, serials in entry["stops"].items()),
+            "example": entry["example"]})
+    return sorted(out, key=lambda pair: (-pair["errors"], -pair["times"], pair["settled"],
+                                         pair["elevenlabs"]))
 
 
 def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool = False,
@@ -655,9 +732,9 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
     ElevenLabs's own files, `sent_back` the list of "both fine" stops going back to their
     reviewer and `word_list` the accepted spellings (`eval_forgiven.read_word_list`); without
     them no stop is flagged, no confidence is given, none is sent back and no word is listed,
-    and the manifest says so. `english` is the English guard's word list
-    (`eval_forgiven.read_english_words`): without it an export holding a "both fine" stop is
-    refused.
+    and the manifest says so. `english` is the English word list the labels name
+    (`eval_forgiven.read_english_words`): without it an export with ElevenLabs's words at an
+    answered stop is refused.
     """
     accepted_paths = sorted(export.glob("*.accepted.json"))
     if not accepted_paths:
@@ -672,7 +749,7 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
               if sent_back else None,
               "word_list": word_list.manifest(),
               "english_words": english.manifest() if english else None}
-    stops, lectures = [], []
+    stops, lectures, found_awaiting = [], [], []
     doubt = Counter(listed=sum(len(serials) for serials in listed.values()))
     back = Counter(listed=sum(len(serials) for serials in going_back.values()))
     found = Counter()
@@ -766,6 +843,11 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
             if any(v["source"] == "elevenlabs" and v["words"] for v in stop["versions"]):
                 found["stops_with_elevenlabs_words"] += 1
                 found["stops_every_word_found"] += rows[-1]["confidence_min"] is not None
+            row = rows[-1]
+            if row["counts_in"] == "lecturer" and row["el_errors_awaiting"]:
+                example = stop_example(stop, row)
+                found_awaiting += [(row, piece, example) for piece in row["charged"]
+                                   if piece["awaiting"]]
         unasked = unasked_words(package)
         if results:
             check_against_import(lecture, rows, unasked, results, summary)
@@ -775,7 +857,8 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
         stops += rows
         lectures += lecture_rows(package, accepted, records, rows, unasked, trial)
 
-    languages = language_table(export.name, lectures)
+    languages = language_table(export.name, lectures, stops)
+    awaiting = awaiting_table(found_awaiting)
     manifest = {
         "schema": FORMAT, "export": export.name, "source": source, "trial": trial,
         "built_at": now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -785,17 +868,26 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
                   "complete": "review format rule D1 (answers 1.2)",
                   "not_played_kept_out": True,
                   "neighbouring_clip_must_play_to": "the stop's end",
-                  "both_are_right": "plan section 2l, 9 December 2026: rules 1-3 and 6 forgive "
-                                    "at 'both fine' stops (scripts.eval_forgiven), the word list "
-                                    "at every stop, rule 7 from the list of stops sent back",
+                  "strict_first": "plan section 2s, Mukul, 9 December 2026, evening, for the "
+                                  "review figures only: every difference left after the "
+                                  "scorer's normalisation is charged (el_errors_strict); the "
+                                  "word list forgives at every stop and a window at a 'both fine' "
+                                  "stop; nothing else is forgiven; the bake-off scorer is not "
+                                  "changed; rule 7's stops sent back sit out",
+                  "scorer_allowance": False,
                   "forgiven_kinds": list(KINDS),
-                  "english_guard": "step B, 9 December 2026: a pair the rule would take for one "
-                                   "word stays charged, marked held, when either side holds an "
-                                   "ordinary English word (inputs.english_words); the same word "
-                                   "written twice is not held; and at every stop, a romanisation "
-                                   "the scorer's allowance accepts is charged back when the word "
-                                   "ElevenLabs wrote is an ordinary English word (sort "
-                                   "romanisation); the bake-off scorer is not changed"},
+                  "window": "a word in one text only that the other text wrote identically, "
+                            "after the scorer's normalisation, in the 3 words either side of a "
+                            "'both fine' stop more often than this text did there; no near "
+                            "matches; none at a stop sent back",
+                  "word_list": "each entry accepted by a person with who, when and evidence; "
+                               "the verse finder must see its spellings as the same; an "
+                               "ordinary English word gives a warning (inputs.word_list."
+                               "warnings); no condition on how many lectures hold the word",
+                  "labels": list(LABELS),
+                  "awaiting_review": "a charged pair with words on both sides, labelled "
+                                     "spelling, joined or english, that the verse finder sees "
+                                     "as the same: the word list could take it"},
         "inputs": inputs,
         "code": {"revision": revision, "dirty": dirty,
                  "files": {name: code_sha256(REPO / name) for name in CODE_FILES}},
@@ -808,26 +900,29 @@ def build(export: Path, packages: Path = PACKAGES, *, revision: str, dirty: bool
         "sent_back": {key: back[key] for key in ("listed", "in_this_export", "answered_again")},
         "forgiven": {kind: sum(piece["errors"] for row in stops for piece in row["forgiven"] or []
                                if piece["kind"] == kind) for kind in KINDS},
-        "not_recognised_errors": sum(piece["errors"] for row in stops
-                                     for piece in row["not_recognised"] or []),
-        "held_errors": sum(piece["errors"] for row in stops
-                           for piece in row["not_recognised"] or [] if piece["held"]),
-        "charged_back_errors": sum(row["el_errors_charged_back"] or 0 for row in stops),
+        "charged": {label: sum(piece["errors"] for row in stops for piece in row["charged"] or []
+                               if piece["label"] == label) for label in LABELS},
+        "awaiting_review": {"errors": sum(pair["errors"] for pair in awaiting),
+                            "pairs": len(awaiting)},
         "listening": {how: sum(1 for row in stops if row["listening"] == how)
                       for how in ("own-clip", "neighbouring-clip", "not-played")},
         "confidence": {key: found[key] for key in ("stops_with_elevenlabs_words",
                                                    "stops_every_word_found")},
     }
-    return {"stops": stops, "lectures": lectures, "languages": languages, "manifest": manifest}
+    return {"stops": stops, "lectures": lectures, "languages": languages, "manifest": manifest,
+            "awaiting": awaiting}
 
 
 def serialise(tables: dict) -> dict[str, bytes]:
-    """The four files as bytes, by file name."""
+    """The five files as bytes, by file name."""
     lines = lambda rows: "".join(json.dumps(row, ensure_ascii=False) + "\n"
                                  for row in rows).encode("utf-8")
     whole = lambda item: (json.dumps(item, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    pairs = "".join("\t".join(_clean(row[column]) for column in AWAITING_COLUMNS) + "\n"
+                    for row in tables["awaiting"])
     return {"stops.jsonl": lines(tables["stops"]), "lectures.jsonl": lines(tables["lectures"]),
-            "languages.json": whole(tables["languages"]), "manifest.json": whole(tables["manifest"])}
+            "languages.json": whole(tables["languages"]), "manifest.json": whole(tables["manifest"]),
+            AWAITING_FILE: ("\t".join(AWAITING_COLUMNS) + "\n" + pairs).encode("utf-8")}
 
 
 def made_from(manifest: dict) -> dict:
@@ -869,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--word-list", type=Path, default=WORD_LIST,
                         help="the accepted spellings, forgiven at every stop")
     parser.add_argument("--english-words", type=Path, default=ENGLISH_WORDS,
-                        help="the record of the English guard's word list")
+                        help="the record of the English word list the labels name")
     parser.add_argument("--count-unknown-as-heard", action="store_true",
                         help="count a stop labelled unknown under the language its reviewer named")
     parser.add_argument("--replace", action="store_true",
@@ -890,12 +985,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     target = EVAL / export.name
     try:
+        english = read_english_words(args.english_words)
         tables = build(export, revision=git("rev-parse", "HEAD"),
                        dirty=bool(git("status", "--porcelain", "--", *CODE_FILES)),
                        source=args.source, timing_in_doubt=args.timing_in_doubt, hosted=HOSTED,
                        unknown_as_heard=args.count_unknown_as_heard, sent_back=args.sent_back,
-                       word_list=read_word_list(args.word_list),
-                       english=read_english_words(args.english_words))
+                       word_list=read_word_list(args.word_list, english=english),
+                       english=english)
         write(tables, target, replace=args.replace)
     except ValueError as refusal:
         print(refusal, file=sys.stderr)
@@ -921,14 +1017,18 @@ def main(argv: list[str] | None = None) -> int:
     back, words = manifest["sent_back"], manifest["inputs"]["word_list"]
     print(f"sent back: {back['in_this_export']} stops of this export listed, "
           f"{back['answered_again']} answered again since; the rest outside the figures")
-    print(f"forgiven, every stop: " + ", ".join(f"{kind} {n}" for kind, n in
-                                                manifest["forgiven"].items())
-          + f"; not recognised and charged {manifest['not_recognised_errors']}; word list "
-            f"version {words['version']} ({words['entries']} entries)")
+    print("strict first: no scorer allowance; forgiven, every stop: "
+          + ", ".join(f"{kind} {n}" for kind, n in manifest["forgiven"].items())
+          + f"; word list version {words['version']} ({words['entries']} entries)")
+    for warning in words["warnings"]:
+        print(f"WARNING, word list: {warning}")
+    print("charged, every stop, by label: " + ", ".join(f"{label} {n}" for label, n in
+                                                         manifest["charged"].items()))
     english = manifest["inputs"]["english_words"]
-    print(f"held for an English word: {manifest['held_errors']} errors, charged, of them "
-          f"{manifest['charged_back_errors']} charged back from the scorer's allowance; English "
-          f"list {english['file']} ({english['words']:,} words, {english['source']})")
+    awaiting = manifest["awaiting_review"]
+    print(f"awaiting review, at the stops behind the figures: {awaiting['errors']} errors in "
+          f"{awaiting['pairs']} distinct pairs, listed in {AWAITING_FILE}; English list "
+          f"{english['file']} ({english['words']:,} words, {english['source']})")
     lectures = {row["lecture"]: row["complete"] for row in tables["lectures"]}
     print(f"lectures complete (rule D1): {sum(lectures.values())} of {len(lectures)}; stops "
           f"labelled unknown answered without a language: "
@@ -941,7 +1041,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {entry['language']:8} {entry['lectures']:2} lectures, "
               f"{entry['words_heard']:6} words heard of {entry['words_total']:6}; lecturer's "
               f"{entry['lecturer_words']:6} words, {entry['lecturer_el_errors']:5} ElevenLabs "
-              f"errors; not the lecturer {entry['not_lecturer_stops']:4} stops")
+              f"errors, {entry['lecturer_awaiting_errors']:5} of them awaiting review in "
+              f"{entry['lecturer_awaiting_pairs']:4} pairs; not the lecturer "
+              f"{entry['not_lecturer_stops']:4} stops")
     print(f"written to {target.relative_to(REPO)}")
     return 0
 

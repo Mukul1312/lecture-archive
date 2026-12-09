@@ -56,8 +56,10 @@ def stop(serial: str, **fields) -> dict:
 
 STOPS = [
     # Diacritics, a hyphen and punctuation: folding makes four tokens of each text, two differ.
+    # Strict first charges both (tables 0.5); the import's allowance forgave `krishna`.
     stop("0001", published="Vedānta-sūtras said Kṛṣṇa", elevenlabs="vedanta sutra said krishna",
-         settled="Vedānta-sūtras, said Kṛṣṇa.", el_errors=1, el_wrong=2, el_missing=0,
+         settled="Vedānta-sūtras, said Kṛṣṇa.", el_errors=2, el_errors_import=1,
+         el_errors_strict=2, el_wrong=2, el_missing=0,
          el_extra=0, pub_errors=0, start=0.9, end=1.5, clip_start=0.5, clip_end=1.75),
     # The reviewer said the words are another person's: no reference text.
     stop("0002", answer="not-lecturer", counts_in="not-lecturer", published=None,
@@ -139,27 +141,32 @@ class ExportTests(unittest.TestCase):
         first = next(row for row in rows if row["stop"] == "0001")
         self.assertEqual(first["text"], "vedanta sutras said krsna")
         self.assertEqual(first["said"], "Vedānta-sūtras, said Kṛṣṇa.")   # as written
-        self.assertEqual(first["our_errors"], 1)                          # the forgiving count
+        # What the figure charges: strict first, nothing forgiven at this stop.
+        self.assertEqual((first["our_errors"], first["our_errors_strict"],
+                          first["our_errors_import"]), (2, 2, 1))
 
-    def test_what_the_both_are_right_rules_forgave_is_carried_beside_the_count(self):
-        # Tables 0.4: `our_errors` is what the figure charges, the import's count beside it.
-        forgiving = stop("0008", answer="both-right", published="the acaryas",
+    def test_what_was_forgiven_charged_and_awaits_review_is_carried_beside_the_count(self):
+        # Tables 0.5: `our_errors` is what the figure charges, the strict and import counts beside.
+        both_fine = stop("0008", answer="both-right", published="the acaryas",
                          elevenlabs="acharyas", settled="the acaryas", el_errors=1,
-                         el_errors_import=2, el_errors_forgiven=1, el_wrong=1, el_missing=1,
-                         el_extra=0, pub_errors=0,
-                         forgiven=[{"kind": "spelling", "settled": "acaryas",
-                                    "elevenlabs": "acharyas", "errors": 1}],
-                         not_recognised=[{"sort": "one-text", "settled": "the",
-                                          "elevenlabs": "", "errors": 1}])
-        built, _ = self.built(stops=[*STOPS, forgiving])
+                         el_errors_import=1, el_errors_strict=2, el_errors_forgiven=1,
+                         el_errors_awaiting=1, el_wrong=1, el_missing=1, el_extra=0, pub_errors=0,
+                         forgiven=[{"kind": "window", "settled": "the", "elevenlabs": "",
+                                    "errors": 1}],
+                         charged=[{"label": "spelling", "settled": "acaryas",
+                                   "elevenlabs": "acharyas", "errors": 1, "english": None,
+                                   "awaiting": True}])
+        built, _ = self.built(stops=[*STOPS, both_fine])
         row = next(row for row in built["manifest"] if row["stop"] == "0008")
-        self.assertEqual((row["our_errors"], row["our_errors_import"], row["our_errors_forgiven"]),
-                         (1, 2, 1))
-        self.assertEqual(row["forgiven"], "spelling: acaryas / acharyas (1)")
-        self.assertEqual(row["not_recognised"], "one-text: the / nothing (1)")
-        self.assertEqual(pieces([{"sort": "spelling", "settled": "then", "elevenlabs": "than",
-                                  "errors": 1, "held": "then"}], "sort"),
-                         "spelling: then / than (1, held: then is English)")
+        self.assertEqual((row["our_errors"], row["our_errors_strict"], row["our_errors_import"],
+                          row["our_errors_forgiven"], row["our_errors_awaiting"]),
+                         (1, 2, 1, 1, 1))
+        self.assertEqual(row["forgiven"], "window: the / nothing (1)")
+        self.assertEqual(row["charged"], "spelling: acaryas / acharyas (1, awaiting review)")
+        self.assertNotIn("not_recognised", row)
+        self.assertEqual(pieces([{"label": "english", "settled": "then", "elevenlabs": "than",
+                                  "errors": 1, "english": "then", "awaiting": True}], "label"),
+                         "english: then / than (1, then is English, awaiting review)")
 
     def test_every_clip_exists_and_is_as_long_as_its_row_says(self):
         built, target = self.built()

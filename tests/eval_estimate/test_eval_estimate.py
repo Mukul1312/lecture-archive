@@ -30,19 +30,24 @@ DONE = ("answered", "checked", "settled")
 def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
          counts_in: str | None = "lecturer", state: str = "answered", kind: str = "agreement-sample",
          trial_answer: bool = False, by_id: str = "reviewer-01",
-         answer: str = "confirmed", forgiven: tuple = (), not_recognised: tuple = ()) -> dict:
+         answer: str = "confirmed", forgiven: tuple = (), awaiting: tuple = ()) -> dict:
     """One row of `stops.jsonl`, holding the columns the estimator reads. Ten seconds a stop.
 
     As in the real table, a stop answered "not the lecturer" settles as empty text: it holds no
     words, and every word ElevenLabs wrote there is an error of the stop. `errors` is what the
-    figure charges; `forgiven` and `not_recognised` are (kind or sort, errors) pairs, a third
-    item naming the English word that held a piece, and the import's count is the charged errors
-    and the forgiven ones together, less any charged back (sort `romanisation`; tables 0.4).
+    figure charges (tables 0.5, strict first); `forgiven` holds (kind, errors) pairs taken off the
+    strict count, and `awaiting` (checked, ElevenLabs, errors) pieces charged as a spelling that
+    awaits review. The rest of `errors` is one piece labelled different.
     """
     settled = counts_in is not None
     heard = 0 if counts_in == "not-lecturer" else words
     taken_off = sum(n for _, n in forgiven)
-    charged_back = sum(n for sort, n, *_ in not_recognised if sort == "romanisation")
+    waiting = sum(n for *_, n in awaiting)
+    charged = [{"label": "spelling", "settled": a, "elevenlabs": b, "errors": n, "english": None,
+                "awaiting": True} for a, b, n in awaiting]
+    if errors > waiting:
+        charged.append({"label": "different", "settled": "a", "elevenlabs": "b",
+                        "errors": errors - waiting, "english": None, "awaiting": False})
     return {"lecture": lecture, "stop": f"{serial:04d}", "kind": kind, "language": language,
             "counted_as": language, "start": 10.0 * serial, "end": 10.0 * serial + 5,
             "state": state if settled else ("open" if state == "answered" else state),
@@ -53,14 +58,13 @@ def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
             "settled": "x" if settled else None, "words_asked": heard if settled else words,
             "words_settled": heard if settled else None,
             "el_errors": errors if settled else None,
-            "el_errors_import": errors + taken_off - charged_back if settled else None,
+            "el_errors_import": errors + taken_off if settled else None,
+            "el_errors_strict": errors + taken_off if settled else None,
             "el_errors_forgiven": taken_off if settled else None,
-            "el_errors_charged_back": charged_back if settled else None,
+            "el_errors_awaiting": waiting if settled else None,
             "forgiven": [{"kind": kind, "settled": "a", "elevenlabs": "b", "errors": n}
                          for kind, n in forgiven] if settled else None,
-            "not_recognised": [{"sort": sort, "settled": "a", "elevenlabs": "b", "errors": n,
-                                "held": held[0] if held else None}
-                               for sort, n, *held in not_recognised] if settled else None}
+            "charged": charged if settled else None}
 
 
 def lecture_of(name: str, language: str, pieces: list[tuple[int, int]], **more) -> list[dict]:
@@ -104,8 +108,9 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
                 "lecturer_el_words": total(lecturer, "words_settled"),
                 "lecturer_el_errors": total(lecturer, "el_errors"),
                 "lecturer_el_errors_import": total(lecturer, "el_errors_import"),
+                "lecturer_el_errors_strict": total(lecturer, "el_errors_strict"),
                 "lecturer_el_forgiven": total(lecturer, "el_errors_forgiven"),
-                "lecturer_el_charged_back": total(lecturer, "el_errors_charged_back"),
+                "lecturer_awaiting_errors": total(lecturer, "el_errors_awaiting"),
                 "sent_back_stops": len(sent), "sent_back_words": total(sent, "words_settled"),
                 "lecturer_words_owner_trial": total(
                     [row for row in lecturer if row["trial_answer"]], "words_settled"),
@@ -355,50 +360,83 @@ class OutsideTheFigure(unittest.TestCase):
         self.assertIn("neither text", said)
 
 
-class Forgiven(unittest.TestCase):
-    """What the figure forgives under the "both are right" rules stands beside it, by kind, and
-    the stops sent back to their reviewer sit outside it in their own count (plan 2l, rules 1, 3
-    and 7, 9 December 2026)."""
+class StrictFirst(unittest.TestCase):
+    """Strict first (plan 2s; Mukul, 9 December 2026, evening): the figure charges every
+    difference left after the scorer's normalisation; the word list and an identical word just
+    outside a "both fine" stop are taken off and stand beside it by kind; what a person could
+    still accept awaits review, and every figure says how much and how low it could go. The stops
+    sent back to their reviewer sit outside it in their own count (plan 2l, rule 7)."""
 
     def stops(self) -> list[dict]:
         both = {"answer": "both-right", "kind": "word-disagreement"}
         return six_english() + [
-            stop("lecture-1", 60, "english", 3, 0, forgiven=(("spelling", 1), ("window", 1)),
-                 **both),
-            stop("lecture-2", 61, "english", 2, 1, forgiven=(("joined", 2),),
-                 not_recognised=(("one-text", 1),), **both),
+            stop("lecture-1", 60, "english", 3, 2, forgiven=(("window", 1),),
+                 awaiting=(("krsna", "krishna", 2),), **both),
+            stop("lecture-2", 61, "english", 4, 3,
+                 awaiting=(("krsna", "krishna", 1), ("caitanya", "chaitanya", 1))),
             stop("lecture-3", 62, "english", 1, 0, forgiven=(("listed", 1),),
                  answer="chose-version")]
 
     def test_the_figure_charges_what_is_left_and_the_forgiven_stand_beside_it_by_kind(self):
         entry = language(run(self.stops()), "english")
-        self.assertAlmostEqual(entry["figure"]["rate"], 121 / 2406)
-        self.assertEqual(entry["forgiven"], {"stops": 3, "errors": 5, "spelling": 1,
-                                             "joined": 2, "window": 1, "listed": 1})
-        self.assertEqual(entry["not_recognised"],
-                         {"stops": 1, "errors": 1, "held": 0, "charged_back": 0})
+        self.assertAlmostEqual(entry["figure"]["rate"], 125 / 2408)
+        self.assertEqual(entry["forgiven"], {"stops": 2, "errors": 2, "listed": 1, "window": 1})
 
-    def test_pairs_held_for_an_english_word_are_counted_among_the_not_recognised(self):
-        stops = six_english() + [stop("lecture-1", 70, "english", 2, 2, answer="both-right",
-                                      kind="word-disagreement",
-                                      not_recognised=(("spelling", 1, "then"), ("one-text", 1)))]
-        entry = language(run(stops), "english")
-        self.assertEqual(entry["not_recognised"],
-                         {"stops": 1, "errors": 2, "held": 1, "charged_back": 0})
+    def test_every_charged_error_is_under_one_label(self):
+        entry = language(run(self.stops()), "english")
+        self.assertEqual(entry["charged"], {"spelling": 4, "joined": 0, "english": 0,
+                                            "different": 121, "one-text": 0})
+        self.assertEqual(sum(entry["charged"].values()), entry["figure"]["errors"])
 
-    def test_words_charged_back_are_charged_and_counted_among_the_not_recognised(self):
-        # The scorer accepted `ram` for `Rāma`; the English guard charges it back.
-        stops = six_english() + [stop("lecture-1", 71, "english", 2, 1, answer="chose-version",
-                                      not_recognised=(("romanisation", 1, "ram"),))]
-        entry = language(run(stops), "english")
-        self.assertAlmostEqual(entry["figure"]["rate"], 121 / 2402)
-        self.assertEqual(entry["not_recognised"],
-                         {"stops": 1, "errors": 1, "held": 1, "charged_back": 1})
+    def test_the_figure_says_what_awaits_review_and_how_low_it_could_go(self):
+        figure = language(run(self.stops()), "english")["figure"]
+        waiting = figure["awaiting_review"]
+        # `krsna / krishna` at two stops in two lectures is one pair.
+        self.assertEqual((waiting["errors"], waiting["pairs"], waiting["stops"]), (4, 2, 2))
+        lowest = waiting["if_all_accepted"]
+        self.assertAlmostEqual(lowest["rate"], 121 / 2408)
+        self.assertEqual(lowest["errors"], figure["errors"] - 4)
+        self.assertIsNotNone(lowest["low"])
 
-    def test_a_stop_whose_charged_back_errors_do_not_add_up_is_refused(self):
+    def test_every_figure_carries_its_own_line(self):
+        entry = language(run(self.stops()), "english")
+        for figure in (entry["figure"], entry["whole_lectures_only"],
+                       entry["answered_both_are_right"]["figure_if_not_errors"]):
+            self.assertIn("awaiting_review", figure)
+        # The "both are right" figure has already taken off #0060's errors, its pair among them.
+        second = entry["answered_both_are_right"]["figure_if_not_errors"]["awaiting_review"]
+        self.assertEqual((second["errors"], second["pairs"], second["stops"]), (2, 2, 1))
+        self.assertAlmostEqual(second["if_all_accepted"]["rate"], 121 / 2408)
+
+    def test_each_lecture_row_says_what_awaits_review_in_it(self):
+        rows = {row["lecture"]: row for row in language(run(self.stops()), "english")["lectures"]}
+        self.assertEqual((rows["lecture-2"]["awaiting_errors"], rows["lecture-2"]["awaiting_pairs"]),
+                         (2, 2))
+        self.assertAlmostEqual(rows["lecture-2"]["rate_if_all_accepted"], 13 / 404, places=4)
+        self.assertEqual(rows["lecture-4"]["awaiting_errors"], 0)
+        self.assertEqual(rows["lecture-4"]["rate_if_all_accepted"], rows["lecture-4"]["rate"])
+
+    def test_a_figure_withheld_withholds_its_lowest_too(self):
+        archive = language(run(self.stops(), claim="archive"), "english")["figure"]
+        self.assertIsNone(archive["rate"])
+        self.assertIsNone(archive["awaiting_review"]["if_all_accepted"]["rate"])
+        self.assertEqual(archive["awaiting_review"]["errors"], 4)
+        rows = six_english() + [stop("lecture-1", 60, "mixed", 200, 9,
+                                     awaiting=(("krsna", "krishna", 3),))]
+        mixed = language(run(rows), "mixed")["figure"]
+        self.assertIsNone(mixed["awaiting_review"]["if_all_accepted"]["rate"])
+        self.assertEqual(mixed["awaiting_review"]["errors"], 3)
+
+    def test_a_stop_whose_awaiting_errors_do_not_add_up_is_refused(self):
         rows = self.stops()
-        rows[-1]["el_errors_charged_back"] = 1
-        with self.assertRaisesRegex(ValueError, "refused.*charged back"):
+        rows[-2]["el_errors_awaiting"] = 1
+        with self.assertRaisesRegex(ValueError, "refused.*awaiting"):
+            run(rows)
+
+    def test_a_stop_whose_labels_do_not_add_up_is_refused(self):
+        rows = self.stops()
+        rows[-2]["charged"] = rows[-2]["charged"][:1]
+        with self.assertRaisesRegex(ValueError, "refused.*label"):
             run(rows)
 
     def test_a_stop_sent_back_is_left_out_and_counted_beside_the_figure(self):
@@ -413,7 +451,7 @@ class Forgiven(unittest.TestCase):
 
     def test_a_stop_whose_forgiven_errors_do_not_add_up_is_refused(self):
         rows = self.stops()
-        rows[-1]["el_errors_import"] = 5
+        rows[-1]["el_errors_strict"] = 5
         with self.assertRaisesRegex(ValueError, "refused.*forgiven"):
             run(rows)
 
