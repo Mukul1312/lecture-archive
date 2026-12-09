@@ -873,27 +873,34 @@ class TheWordListTests(unittest.TestCase):
                                        "entries": [], "removed": [],
                                        "different": [self.decision("cari", "chari")]}))
 
-    def test_the_real_list_holds_review_round_1(self):
-        # Mukul, review round 1 of the pairs awaiting review, 9-10 December 2026: 36 pairs the
-        # same word, 5 different, 9 held until 10 more lectures are reviewed.
+    def test_the_real_list_holds_review_rounds_1_and_2(self):
+        # Mukul, review rounds 1 and 2 of the pairs awaiting review, 9-10 December 2026: round 1
+        # 36 pairs the same word, 5 different, 9 held until 10 more lectures are reviewed; round 2
+        # 27 the same, 2 different, 21 held.
         listed = read_word_list(REPO / "data/review/forgiven-words.json",
                                 english=read_english_words(REAL))
-        self.assertEqual(listed.version, 3)
-        self.assertEqual(len(listed.entries), 36)
+        self.assertEqual(listed.version, 4)
+        self.assertEqual(len(listed.entries), 36 + 27)
         self.assertEqual({entry.accepted_by for entry in listed.entries}, {"steward"})
+        self.assertEqual((listed.manifest()["different"], listed.manifest()["held"]),
+                         (5 + 2, 9 + 21))
+        # Round 1.
         self.assertTrue(listed.accepts("krsna", "krishna"))
         self.assertTrue(listed.accepts("caitanyacandraya namas te", "chaitanya chandrayo namaste"))
         self.assertEqual(len(listed.warnings), 2)
         self.assertTrue(any("alright / all right" in w for w in listed.warnings))
         self.assertTrue(any("mad man / madman" in w for w in listed.warnings))
-        self.assertEqual((listed.manifest()["different"], listed.manifest()["held"]), (5, 9))
         self.assertTrue(listed.decided_different("it is", "this"))
         self.assertFalse(listed.accepts("ba he", "bahe"))
         self.assertIn(("ba he", "bahe"), listed.held_pairs())
+        # Round 2, and guna / gun as he ruled it in chat on 9 December.
+        self.assertTrue(listed.accepts("kaviraj", "kaviraja"))
+        self.assertTrue(listed.decided_different("guna", "gun"))
+        self.assertFalse(listed.accepts("rajo", "raja"))
+        self.assertIn(("rajo", "raja"), listed.held_pairs())
         about = json.loads((REPO / "data/review/forgiven-words.json")
                            .read_text(encoding="utf-8"))["about"]
         self.assertNotIn("2 of the 100", about)
-
 
 if __name__ == "__main__":
     unittest.main()
