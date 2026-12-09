@@ -1,7 +1,471 @@
 {
- "schema": "forgiven-words/1",
- "version": 2,
- "about": "Spellings of one word accepted as the same, forgiven at every stop of the review figures and labelled `listed`: the only forgiveness besides an identical word just outside a 'both fine' stop (strict first, plan of 29 November 2026, section 2s, Mukul, 9 December 2026). The bake-off scorer does not read this list. An entry goes on only if the verse finder (scripts.verse_match.skeleton) sees its spellings as the same, and a person accepts it: each entry records `accepted_by` (a role or reviewer id, never a real name: the repository is public), `accepted_on` and `evidence`, and a removal goes to `removed` the same way. An entry holding an ordinary English word (data/review/english-words/) gives a warning in the tables' manifest, and the person decides. A word need not appear in more than one lecture: a person reviews every pair. Raise `version` with every change; each set of tables names the version it used. Version 2 is empty, as version 1 was: the entries come from the first review round of the pairs awaiting review.",
- "entries": [],
- "removed": []
+ "schema": "forgiven-words/2",
+ "version": 3,
+ "about": "Spellings of one word accepted as the same, forgiven at every stop of the review figures and labelled `listed`: the only forgiveness besides an identical word just outside a 'both fine' stop (strict first, plan of 29 November 2026, section 2s, Mukul, 9 December 2026). The bake-off scorer does not read this list. An entry goes on only if the verse finder (scripts.verse_match.skeleton) sees its spellings as the same, and a person accepts it: each entry records `accepted_by` (a role or reviewer id, never a real name: the repository is public), `accepted_on` and `evidence`, and a removal goes to `removed` the same way. An entry holding an ordinary English word (data/review/english-words/) gives a warning in the tables' manifest, and the person decides. A word need not appear in more than one lecture: a person reviews every pair. Two more lists keep a person's other answers about a pair, each with `decided_by`, `decided_on` and `evidence`: `different` (two words, never forgiven, so the pair no longer awaits review and is not asked again) and `held` (reviewed again when `until` is met; it still awaits review and nothing forgives it). Raise `version` with every change; each set of tables names the version it used. Version 3 holds review round 1 of the pairs awaiting review (plan section 2t): 36 entries, 5 different, 9 held.",
+ "entries": [
+  {
+   "spellings": [
+    "krsna",
+    "krishna"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 1: 224 places in 9 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0008"
+  },
+  {
+   "spellings": [
+    "caitanya",
+    "chaitanya"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 2: 33 places in 7 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0107"
+  },
+  {
+   "spellings": [
+    "sreya",
+    "shreya"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 3: 15 places in 1 lecture of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0129"
+  },
+  {
+   "spellings": [
+    "cetana",
+    "chetana"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 4: 14 places in 1 lecture of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0347"
+  },
+  {
+   "spellings": [
+    "vaisnava",
+    "vaishnava"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 5: 14 places in 5 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0042"
+  },
+  {
+   "spellings": [
+    "gosvami",
+    "goswami"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 6: 13 places in 3 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0326"
+  },
+  {
+   "spellings": [
+    "vrtti",
+    "vritti"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 7: 13 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-108-109-mayavada-defined-bhubaneswar 0165"
+  },
+  {
+   "spellings": [
+    "acarya",
+    "acharya"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 8: 10 places in 6 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0402"
+  },
+  {
+   "spellings": [
+    "madana",
+    "madan"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 10: 8 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0745"
+  },
+  {
+   "spellings": [
+    "visnu",
+    "vishnu"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 11: 8 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0130"
+  },
+  {
+   "spellings": [
+    "purusa",
+    "purusha"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 13: 7 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0179"
+  },
+  {
+   "spellings": [
+    "vikacita",
+    "vikachita"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 14: 7 places in 1 lecture of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0348"
+  },
+  {
+   "spellings": [
+    "bhajana",
+    "bhajan"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 15: 6 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-9-46-a-true-attitude-and-the-process-of-chanting-the-holy-name-bhubaneswar 0197"
+  },
+  {
+   "spellings": [
+    "kirtana",
+    "kirtan"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 16: 6 places in 2 lectures of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0397"
+  },
+  {
+   "spellings": [
+    "dasa",
+    "das"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 18: 6 places in 4 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0255"
+  },
+  {
+   "spellings": [
+    "vaisnavas",
+    "vaishnavas"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 20: 6 places in 5 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0077"
+  },
+  {
+   "spellings": [
+    "alright",
+    "all right"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 21: 3 places in 2 lectures of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0238"
+  },
+  {
+   "spellings": [
+    "caitanyacandraya namas te",
+    "chaitanya chandrayo namaste"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 27: 2 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-108-109-mayavada-defined-bhubaneswar 0004"
+  },
+  {
+   "spellings": [
+    "acaryas",
+    "acharyas"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 28: 5 places in 3 lectures of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0087"
+  },
+  {
+   "spellings": [
+    "balarama",
+    "balaram"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 29: 5 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-4-231-233-unripe-and-ripe-mango-bhubaneswar 0422"
+  },
+  {
+   "spellings": [
+    "bolite",
+    "balite"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 30: 5 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0896"
+  },
+  {
+   "spellings": [
+    "kuruksetra",
+    "kurukshetra"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 31: 5 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-108-109-mayavada-defined-bhubaneswar 0054"
+  },
+  {
+   "spellings": [
+    "nayane",
+    "nayana"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 32: 5 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0862"
+  },
+  {
+   "spellings": [
+    "prakrti",
+    "prakriti"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 33: 5 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0176"
+  },
+  {
+   "spellings": [
+    "thakura",
+    "thakur"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 34: 5 places in 5 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0042"
+  },
+  {
+   "spellings": [
+    "upanisads",
+    "upanishads"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 36: 5 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0473"
+  },
+  {
+   "spellings": [
+    "vrndavana",
+    "vrindavan"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 37: 5 places in 4 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0181"
+  },
+  {
+   "spellings": [
+    "pracara",
+    "prachar"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 38: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0540"
+  },
+  {
+   "spellings": [
+    "bhattacarya",
+    "bhattacharya"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 40: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-4-231-233-unripe-and-ripe-mango-bhubaneswar 0058"
+  },
+  {
+   "spellings": [
+    "dvapara",
+    "dvapar"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 41: 4 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0745"
+  },
+  {
+   "spellings": [
+    "sankirtana",
+    "sankirtan"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 43: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0307"
+  },
+  {
+   "spellings": [
+    "siva",
+    "shiva"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 44: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-7-114-why-lord-buddha-denied-veda-bhubaneswar 0123"
+  },
+  {
+   "spellings": [
+    "syama",
+    "shyama"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 45: 4 places in 2 lectures of export 2026-12-07T161906Z, example arrival-class-only-a-dear-devotee-can-make-the-lord-appear-new-mayapur 0340"
+  },
+  {
+   "spellings": [
+    "bonafide",
+    "bona fide"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 47: 2 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-114-why-lord-buddha-denied-veda-bhubaneswar 0077"
+  },
+  {
+   "spellings": [
+    "karmabhih",
+    "karma bhih"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 49: 2 places in 1 lecture of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0117"
+  },
+  {
+   "spellings": [
+    "mad man",
+    "madman"
+   ],
+   "accepted_by": "steward",
+   "accepted_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 50: 2 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0167"
+  }
+ ],
+ "removed": [],
+ "different": [
+  {
+   "spellings": [
+    "huh",
+    "ha"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 19: 6 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0801"
+  },
+  {
+   "spellings": [
+    "it is",
+    "this"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 22: 3 places in 2 lectures of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0277"
+  },
+  {
+   "spellings": [
+    "mahajano yena",
+    "maha janena"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 23: 3 places in 1 lecture of export 2026-12-07T161906Z, example bg-3-37-the-duty-of-a-human-being-brisbane 0290"
+  },
+  {
+   "spellings": [
+    "pranaya mahima",
+    "pranayama hima"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 26: 3 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0414"
+  },
+  {
+   "spellings": [
+    "these",
+    "this"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "evidence": "review round 1 of the pairs awaiting review, card 35: 5 places in 4 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0211"
+  }
+ ],
+ "held": [
+  {
+   "spellings": [
+    "ba he",
+    "bahe"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 9: 5 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0862; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "govindanandini",
+    "govinda nandini"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 12: 4 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0733; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "cari",
+    "chari"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 17: 6 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0391; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "mayayapahrta",
+    "mayaya apahrta"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 24: 3 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-114-why-lord-buddha-denied-veda-bhubaneswar 0006; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "mrga mada",
+    "mrgamada"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 25: 3 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-231-233-unripe-and-ripe-mango-bhubaneswar 0278; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "haya",
+    "ha i"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 39: 3 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-7-114-why-lord-buddha-denied-veda-bhubaneswar 0160; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "haya",
+    "hoy"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 42: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0307; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "vina",
+    "bina"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 46: 4 places in 2 lectures of export 2026-12-07T161906Z, example cc-adi-lila-3-19-21-gopi-bhava-bhubaneswar 0739; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  },
+  {
+   "spellings": [
+    "gaura anga",
+    "gauranga"
+   ],
+   "decided_by": "steward",
+   "decided_on": "2026-12-09",
+   "until": "10 more lectures reviewed after export 2026-12-07T161906Z",
+   "evidence": "review round 1 of the pairs awaiting review, card 48: 2 places in 1 lecture of export 2026-12-07T161906Z, example cc-adi-lila-4-256-258-krishna-becomes-a-disciple-of-radharani-bhubaneswar 0848; the answer: it needs more data, to be reviewed after 10 more lectures, not forgiven till then"
+  }
+ ]
 }

@@ -22,8 +22,12 @@ rule of section 2l, rule 2, and the scorer's allowance, **for the review figures
   `one-text` (a word in one text only). The English words come from a public list
   (`read_english_words`) whose source, licence and hash each set of tables names.
 - **Awaiting review**: a charged pair with words on both sides, labelled `spelling`, `joined` or
-  `english`, that the verse finder (`scripts.verse_match.skeleton`) sees as the same. These are the
-  pairs the word list could take, so what they charge is the most the list could ever forgive.
+  `english`, that the verse finder (`scripts.verse_match.skeleton`) sees as the same and that no
+  person has decided are two words. These are the pairs the word list could take, so what they
+  charge is the most the list could ever forgive.
+- **A person's other answers** (list version 2, Mukul, 10 December 2026): a pair decided
+  `different` stays charged and awaits no review; a pair `held` until a condition is met still
+  awaits review, and the next review round leaves it out until then.
 
 Rule 7, "the rest" sent back to the reviewer, is decided by reading, not by this code; the tables
 take the list of those stops as an input (`scripts.eval_tables`).
@@ -47,7 +51,10 @@ from scripts.verse_match import skeleton as verse_skeleton
 KINDS = ("listed", "window")                                    # what the figure forgives
 LABELS = ("spelling", "joined", "english", "different", "one-text")
 LOOK_ALIKE = ("spelling", "joined", "english")                  # may await review
-WORD_LIST_SCHEMA = "forgiven-words/1"
+WORD_LIST_SCHEMA = "forgiven-words/2"
+# Version 1 holds entries only; version 2 adds a person's other two answers about a pair.
+WORD_LIST_SCHEMAS = ("forgiven-words/1", WORD_LIST_SCHEMA)
+DECISIONS = ("different", "held")
 ENGLISH_SCHEMA = "english-words/1"
 EDGE = 3                # words of each text's context, either side, a window may come from
 LONGEST_JOIN = 4        # words on one side of a joined or split pair
@@ -143,23 +150,46 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class Decision:
+    """A person's answer about one pair that forgives nothing: `different` (two words, so the
+    list can never take it) or `held` (to be reviewed again `until` a condition is met)."""
+    spellings: tuple[str, str]          # as the scorer folds them
+    decided_by: str
+    decided_on: str
+    evidence: str
+    until: str | None = None
+
+
+@dataclass(frozen=True)
 class WordList:
-    """Spellings a person accepted for one word, forgiven at every stop."""
+    """Spellings a person accepted for one word, forgiven at every stop; and the pairs a person
+    decided are two words (`different`) or held for a later review (`held`)."""
     file: str | None
     version: int | None
     sha256: str | None
     entries: tuple[Entry, ...]
     warnings: tuple[str, ...] = ()
     english_checked: bool = False
+    different: tuple[Decision, ...] = ()
+    held: tuple[Decision, ...] = ()
 
     def accepts(self, a: str, b: str) -> bool:
         return a != b and any(a in entry.spellings and b in entry.spellings
                               for entry in self.entries)
 
+    def decided_different(self, a: str, b: str) -> bool:
+        """A person decided `a / b` are two words: charged, and awaiting no review."""
+        return {a, b} in [set(decision.spellings) for decision in self.different]
+
+    def held_pairs(self) -> dict[tuple[str, str], str]:
+        """The pairs held for a later review, each with the condition it waits for."""
+        return {decision.spellings: decision.until for decision in self.held}
+
     def manifest(self) -> dict:
         return {"file": self.file, "version": self.version, "sha256": self.sha256,
                 "entries": len(self.entries), "english_checked": self.english_checked,
-                "warnings": list(self.warnings)}
+                "warnings": list(self.warnings), "different": len(self.different),
+                "held": len(self.held)}
 
 
 EMPTY = WordList(file=None, version=None, sha256=None, entries=())
@@ -240,8 +270,12 @@ def read_word_list(path: Path, english: EnglishWords | None = None) -> WordList:
     gives a warning; the entry stays, because a person accepted it."""
     data = path.read_bytes()
     document = json.loads(data.decode("utf-8"))
-    if document.get("schema") != WORD_LIST_SCHEMA:
+    if document.get("schema") not in WORD_LIST_SCHEMAS:
         raise ValueError(f"refused - {path} is not a word list ({WORD_LIST_SCHEMA})")
+    if document["schema"] != WORD_LIST_SCHEMA and any(key in document for key in DECISIONS):
+        raise ValueError(f"refused - {path} holds decisions about pairs, which only a "
+                         f"{WORD_LIST_SCHEMA} list may hold: code that knew only entries would "
+                         "ignore them")
     version = document.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise ValueError(f"refused - {path} names no version; each set of figures must name the "
@@ -275,9 +309,34 @@ def read_word_list(path: Path, english: EnglishWords | None = None) -> WordList:
                                 "one word, not two")
         entries.append(Entry(spellings, item["accepted_by"], item["accepted_on"],
                              item["evidence"]))
+    decided = {"different": [], "held": []}
+    where: dict[frozenset, str] = {}
+    for kind in DECISIONS:
+        for item in document.get(kind, []):
+            needed = ("decided_by", "decided_on", "evidence") + (("until",) if kind == "held"
+                                                                  else ())
+            for field in needed:
+                if not str(item.get(field) or "").strip():
+                    raise ValueError(f"refused - the {kind} pair {item.get('spellings')} has no "
+                                     f"{field}: a decision records who made it, when, the "
+                                     "evidence" + (", and what it waits for" if kind == "held"
+                                                   else ""))
+            spellings = tuple(dict.fromkeys(" ".join(tokens(s.split())[0])
+                                            for s in item.get("spellings", [])))
+            if len(spellings) != 2:
+                raise ValueError(f"refused - the {kind} pair {item.get('spellings')} must name "
+                                 "two spellings")
+            pair = frozenset(spellings)
+            if any(pair <= set(entry.spellings) for entry in entries) or pair in where:
+                raise ValueError(f"refused - the pair {' / '.join(spellings)} is decided twice: "
+                                 f"{kind}, and {where.get(pair, 'an entry')}")
+            where[pair] = kind
+            decided[kind].append(Decision(spellings, item["decided_by"], item["decided_on"],
+                                          item["evidence"], item.get("until")))
     return WordList(file=path.name, version=version, sha256=hashlib.sha256(data).hexdigest(),
                     entries=tuple(entries), warnings=tuple(warnings),
-                    english_checked=english is not None)
+                    english_checked=english is not None,
+                    different=tuple(decided["different"]), held=tuple(decided["held"]))
 
 
 @dataclass(frozen=True)
@@ -452,7 +511,8 @@ def forgive(settled: list[str], elevenlabs: list[str], *, contexts: dict, both_r
         if kind:
             forgiven.append(Piece(kind, None, a, b, errors))
         else:
-            awaiting = label in LOOK_ALIKE and bool(a) and bool(b) and verse_finder_same(a, b)
+            awaiting = (label in LOOK_ALIKE and bool(a) and bool(b) and verse_finder_same(a, b)
+                        and not word_list.decided_different(a, b))
             charged.append(Piece(None, label, a, b, errors, word, awaiting))
     if _charge(left) != 0:
         raise ValueError(f"refused - {' '.join(settled)!r}: {_charge(left)} errors were given "

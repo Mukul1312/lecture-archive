@@ -1023,7 +1023,8 @@ class StrictFirstTests(TableTests):
                          [("karmabhih", "karma bhih")])
         self.assertEqual(tables["manifest"]["inputs"]["word_list"],
                          {"file": listed.file, "version": 3, "sha256": listed.sha256,
-                          "entries": 1, "english_checked": False, "warnings": []})
+                          "entries": 1, "english_checked": False, "warnings": [],
+                          "different": 0, "held": 0})
 
     def test_the_empty_word_list_is_named_by_its_version(self):
         tables = self.tables(word_list=self.word_list())
@@ -1033,7 +1034,7 @@ class StrictFirstTests(TableTests):
     def test_without_a_word_list_the_manifest_says_none_was_read(self):
         self.assertEqual(self.tables()["manifest"]["inputs"]["word_list"],
                          {"file": None, "version": None, "sha256": None, "entries": 0,
-                          "english_checked": False, "warnings": []})
+                          "english_checked": False, "warnings": [], "different": 0, "held": 0})
 
     def test_a_stop_sent_back_sits_out_of_the_figure_in_its_own_count(self):
         edit = respell_0012("Krsna", ["Christ"])

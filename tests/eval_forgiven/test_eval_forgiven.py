@@ -24,7 +24,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from scripts.eval_forgiven import (EMPTY, KINDS, LABELS, EnglishWords, context, forgive,
+from scripts.eval_forgiven import (EMPTY, KINDS, LABELS, EnglishWords, Piece, context, forgive,
                                    read_english_words, read_word_list, same_spelling,
                                    strict_errors)
 from scripts.review_import import tokens, version_errors
@@ -798,11 +798,98 @@ class TheWordListTests(unittest.TestCase):
                                             "removed": []}))
         self.assertTrue(listed.accepts("vikacita", "vikachita"))
 
-    def test_the_real_list_is_empty_and_names_its_version(self):
+    # A person's other two answers in a review round (Mukul, 10 December 2026): "different
+    # word" and "wait for more lectures". Both are decisions about one pair, kept beside the
+    # entries with who decided, when, and the evidence.
+
+    def decision(self, *spellings: str, **changes) -> dict:
+        return {"spellings": list(spellings), "decided_by": "supervisor",
+                "decided_on": "2026-12-10", "evidence": "a test", **changes}
+
+    def cari(self, word_list) -> Piece:
+        contexts = {"published": context({}), "elevenlabs": context({})}
+        result = forgive(["cari"], ["chari"], contexts=contexts, both_right=False,
+                         word_list=word_list, english=ENGLISH)
+        self.assertEqual((result.errors, result.forgiven), (1, []))
+        [piece] = result.charged
+        self.assertEqual((piece.label, piece.settled, piece.elevenlabs), ("spelling", "cari", "chari"))
+        return piece
+
+    def test_without_a_decision_a_look_alike_pair_awaits_review(self):
+        listed = read_word_list(self.write({"schema": "forgiven-words/2", "version": 1,
+                                            "entries": [], "removed": []}))
+        self.assertTrue(self.cari(listed).awaiting)
+
+    def test_a_pair_decided_different_stays_charged_and_awaits_no_review(self):
+        # The list can never take it, so what it charges is not part of "the most a review could
+        # still forgive", and the next round does not ask it again.
+        listed = read_word_list(self.write({
+            "schema": "forgiven-words/2", "version": 1, "entries": [], "removed": [],
+            "different": [self.decision("chari", "cari")]}))
+        self.assertTrue(listed.decided_different("cari", "chari"))
+        self.assertFalse(self.cari(listed).awaiting)
+        self.assertEqual(listed.manifest()["different"], 1)
+
+    def test_a_held_pair_still_awaits_review_and_is_named_with_its_condition(self):
+        listed = read_word_list(self.write({
+            "schema": "forgiven-words/2", "version": 1, "entries": [], "removed": [],
+            "held": [self.decision("cari", "chari", until="10 more lectures reviewed")]}))
+        self.assertTrue(self.cari(listed).awaiting)
+        self.assertEqual(listed.held_pairs(), {("cari", "chari"): "10 more lectures reviewed"})
+        self.assertEqual(listed.manifest()["held"], 1)
+
+    def test_a_decision_without_who_when_evidence_or_condition_is_refused(self):
+        for where, missing in (("different", "decided_by"), ("different", "decided_on"),
+                               ("different", "evidence"), ("held", "decided_by"),
+                               ("held", "until")):
+            decision = self.decision("cari", "chari", until="10 more lectures reviewed")
+            del decision[missing]
+            with self.assertRaisesRegex(ValueError, missing):
+                read_word_list(self.write({"schema": "forgiven-words/2", "version": 1,
+                                           "entries": [], "removed": [], where: [decision]}))
+
+    def test_a_decision_must_name_two_spellings(self):
+        with self.assertRaisesRegex(ValueError, "two spellings"):
+            read_word_list(self.write({"schema": "forgiven-words/2", "version": 1,
+                                       "entries": [], "removed": [],
+                                       "different": [self.decision("Cari", "cari")]}))
+
+    def test_a_pair_decided_twice_is_refused(self):
+        accepted, different, held = (
+            ("entries", self.entry("cari", "chari")), ("different", self.decision("cari", "chari")),
+            ("held", self.decision("chari", "cari", until="10 more lectures reviewed")))
+        for (one, a), (two, b) in ((accepted, different), (accepted, held), (different, held)):
+            with self.assertRaisesRegex(ValueError, "decided twice"):
+                read_word_list(self.write({"schema": "forgiven-words/2", "version": 1,
+                                           "removed": [], "entries": [], one: [a], two: [b]}))
+
+    def test_a_first_version_list_cannot_hold_decisions(self):
+        # Code that knew only entries would read such a list and ignore the decisions silently.
+        listed = read_word_list(self.write({"schema": "forgiven-words/1", "version": 1,
+                                            "entries": [], "removed": []}))
+        self.assertEqual((listed.manifest()["different"], listed.manifest()["held"]), (0, 0))
+        with self.assertRaisesRegex(ValueError, "forgiven-words/2"):
+            read_word_list(self.write({"schema": "forgiven-words/1", "version": 1,
+                                       "entries": [], "removed": [],
+                                       "different": [self.decision("cari", "chari")]}))
+
+    def test_the_real_list_holds_review_round_1(self):
+        # Mukul, review round 1 of the pairs awaiting review, 9-10 December 2026: 36 pairs the
+        # same word, 5 different, 9 held until 10 more lectures are reviewed.
         listed = read_word_list(REPO / "data/review/forgiven-words.json",
                                 english=read_english_words(REAL))
-        self.assertEqual((listed.entries, listed.warnings), ((), ()))
-        self.assertEqual(listed.version, 2)
+        self.assertEqual(listed.version, 3)
+        self.assertEqual(len(listed.entries), 36)
+        self.assertEqual({entry.accepted_by for entry in listed.entries}, {"steward"})
+        self.assertTrue(listed.accepts("krsna", "krishna"))
+        self.assertTrue(listed.accepts("caitanyacandraya namas te", "chaitanya chandrayo namaste"))
+        self.assertEqual(len(listed.warnings), 2)
+        self.assertTrue(any("alright / all right" in w for w in listed.warnings))
+        self.assertTrue(any("mad man / madman" in w for w in listed.warnings))
+        self.assertEqual((listed.manifest()["different"], listed.manifest()["held"]), (5, 9))
+        self.assertTrue(listed.decided_different("it is", "this"))
+        self.assertFalse(listed.accepts("ba he", "bahe"))
+        self.assertIn(("ba he", "bahe"), listed.held_pairs())
         about = json.loads((REPO / "data/review/forgiven-words.json")
                            .read_text(encoding="utf-8"))["about"]
         self.assertNotIn("2 of the 100", about)
