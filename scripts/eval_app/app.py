@@ -59,10 +59,12 @@ COLOURS = {"english": "#257de0", "sanskrit": "#f47230", "bengali": "#00b894"}
 OTHER = "#9c9c9c"
 INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 # Where a language's words went, one fill per part of `views.COVERAGE` (a test holds them equal).
-# Words nobody played are hatched: the review did not cover them, as no solid grey says.
+# Words nobody played are hatched: the review did not cover them, as no solid grey says. Words
+# sent back to their reviewer are hatched the other way: answered, but to be answered again.
 PARTS = {"in_the_figure": None, "no_stop_asks_about": "#c2c2c2",
          "in_stops_with_nothing_settled": "#e1e1e1", "timing_in_doubt": "#fbb315",
          "not_played": "repeating-linear-gradient(45deg, #c2c2c2 0 4px, #f4f4f4 4px 8px)",
+         "sent_back": "repeating-linear-gradient(-45deg, #9c9c9c 0 4px, #f4f4f4 4px 8px)",
          "no_elevenlabs_version": "#7a7a7a", "left_out_as_the_owners_trial": "#4d4d4d"}
 MARKS = (("correct", "written as said"), ("wrong", "written wrong"),
          ("extra", "written, nothing said"), ("missing", "said, not written"),
@@ -345,6 +347,7 @@ def build(tables, checked: int):
             *value,
             html.Div(f"{figure['errors']:,} errors in {figure['words']:,} words, "
                      f"{figure['lectures']} lectures", className="tile-count"),
+            *forgiven_lines(figure),
             html.Div([html.Div(className="meter-fill",
                                style={"width": f"{share}%", "background": colour(language)})],
                      className="meter", title=f"{figure['share_in_figure']} of the lectures' "
@@ -358,8 +361,9 @@ def build(tables, checked: int):
                         else "no rate"),
                 html.Dt(tip("\"Both are right\" not errors")),
                 html.Dd(f"{both['rate']}, {both['taken_off']:,} off" if both["rate"]
-                        else "no rate", title="A labelled second figure: which is the rate is "
-                                              "not decided."),
+                        else "no rate", title="A labelled second figure: the errors still "
+                                              "charged at \"both are right\" stops taken off "
+                                              "too."),
                 html.Dt(tip("On the owner's trial")),
                 html.Dd(f"{figure['owner_trial_words']:,} words ({100 * owner:.0f}%)"),
                 html.Dt(tip("Pass mark")),
@@ -367,6 +371,25 @@ def build(tables, checked: int):
                         title=figure["pass_mark_reason"]),
             ], className="tile-facts"),
         ], className="tile")
+
+    def forgiven_lines(figure):
+        """Rule 1 of the "both are right" decision: the forgiven count stands beside the figure,
+        by kind, with what the rule left charged. Nothing for an estimate of older tables."""
+        forgiven, left = figure.get("forgiven"), figure.get("not_recognised")
+        if forgiven is None:
+            return []
+        kinds = ", ".join(f"{name} {forgiven[kind]:,}" for kind, name in (
+            ("spelling", "spelling"), ("joined", "joined"), ("window", "window"),
+            ("listed", "listed")))
+        return [html.Div([
+            html.Div([tip("Forgiven", views.FIELD_HELP["Forgiven beside the figure"]),
+                      f" {forgiven['errors']:,} more, not charged: {kinds}"],
+                     className="tile-small"),
+            html.Div([tip("Not recognised"),
+                      f" {left['errors']:,} charged, at {left['stops']:,} stops"
+                      + (f", {left['held']:,} held for an English word"
+                         if left.get("held") is not None else "")],
+                     className="tile-small")], className="tile-forgiven")]
 
     def forest_figure():
         rows = views.forest(tables)
@@ -410,7 +433,7 @@ def build(tables, checked: int):
         for part in parts:
             fill = PARTS[part["part"]] or colour(language)
             light = part["part"] in ("no_stop_asks_about", "in_stops_with_nothing_settled",
-                                     "timing_in_doubt", "not_played")
+                                     "timing_in_doubt", "not_played", "sent_back")
             blocks.append(html.Div(
                 f"{100 * part['share']:.0f}%" if part["share"] >= 0.09 else "",
                 className="segment", title=f"{part['label']}: {part['words']:,} words "
@@ -522,8 +545,9 @@ def build(tables, checked: int):
         return html.Div([
             html.Div([html.H1("Stops"),
                       html.P("Every place a reviewer was asked to listen. Click a row to open "
-                             "it on the right. \"Errors\" is the import's count, the one the "
-                             "figure uses.", className="lede")], className="page-head"),
+                             "it on the right. \"Errors\" is what the figure charges: the "
+                             "import's count, less what the \"both are right\" rules forgive.",
+                             className="lede")], className="page-head"),
             html.Div([
                 dcc.Dropdown(id="stops-language", options=language_options,
                              placeholder="Every language", className="picker"),
@@ -689,8 +713,9 @@ def build(tables, checked: int):
     # alignment counts more than the strict one does.
     FIGURE_TICK = ("The figure's count: the errors the Overview's rate counts. It forgives a "
                    "romanisation a reader accepts, such as krishna for kṛṣṇa, so in Sanskrit it "
-                   "is far below the strict count. At a few stops it is higher, where the "
-                   "scorer lines the words up differently.")
+                   "is far below the strict count, and what the \"both are right\" rules "
+                   "forgive. At a few stops it is higher, where the scorer lines the words up "
+                   "differently.")
 
     def errors_page(_query):
         return html.Div([
@@ -699,7 +724,8 @@ def build(tables, checked: int):
                               "lecture, language by language, then one language's most-confused "
                               "words and its invented and missing runs. Wrong, missing and "
                               "invented words come from the strict alignment, which forgives "
-                              "nothing; the figure forgives a romanisation a reader accepts. Key "
+                              "nothing; the figure forgives a romanisation a reader accepts and "
+                              "what the \"both are right\" rules forgive. Key "
                               "terms are step 10 and not on this page. A lecture's errors along "
                               "its tape are on the ", dcc.Link("Lecture", href="/lecture"),
                               " page: click a lecture below to go there."],
@@ -808,7 +834,7 @@ def build(tables, checked: int):
         tiles = [
             tile("Stops behind the figure", found["stops"],
                  f"{found['owner_trial']:,} answered in the owner's trial"),
-            tile("Errors, the import's count", found["el_errors"], "what the figure counts"),
+            tile("Errors charged", found["el_errors"], "what the figure counts"),
             tile("Wrong words", found["pairs"], share(found["pairs"]), kind="wrong"),
             tile("Missing words", made["missing_words"], share(made["missing_words"]),
                  kind="missing"),
@@ -858,7 +884,8 @@ def build(tables, checked: int):
     # Lanes below zero, top down, for stops whose errors are not counted; only the lanes a lecture
     # has are drawn.
     LANES = (("not-lecturer", "not the lecturer"), ("timing-in-doubt", "timing in doubt"),
-             ("not-played", "nobody played it"), ("nothing", "nothing settled"),
+             ("not-played", "nobody played it"), ("sent-back", "sent back"),
+             ("nothing", "nothing settled"),
              ("no-version", "no version in this text"))
     marks_options = [{"label": label, "value": value} for value, label in views.SYSTEMS.items()]
 

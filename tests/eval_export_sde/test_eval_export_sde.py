@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import soundfile
 
-from scripts.eval_export_sde import build, write
+from scripts.eval_export_sde import build, pieces, write
 
 RATE = 8000
 LECTURE = "lec"
@@ -140,6 +140,26 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(first["text"], "vedanta sutras said krsna")
         self.assertEqual(first["said"], "Vedānta-sūtras, said Kṛṣṇa.")   # as written
         self.assertEqual(first["our_errors"], 1)                          # the forgiving count
+
+    def test_what_the_both_are_right_rules_forgave_is_carried_beside_the_count(self):
+        # Tables 0.4: `our_errors` is what the figure charges, the import's count beside it.
+        forgiving = stop("0008", answer="both-right", published="the acaryas",
+                         elevenlabs="acharyas", settled="the acaryas", el_errors=1,
+                         el_errors_import=2, el_errors_forgiven=1, el_wrong=1, el_missing=1,
+                         el_extra=0, pub_errors=0,
+                         forgiven=[{"kind": "spelling", "settled": "acaryas",
+                                    "elevenlabs": "acharyas", "errors": 1}],
+                         not_recognised=[{"sort": "one-text", "settled": "the",
+                                          "elevenlabs": "", "errors": 1}])
+        built, _ = self.built(stops=[*STOPS, forgiving])
+        row = next(row for row in built["manifest"] if row["stop"] == "0008")
+        self.assertEqual((row["our_errors"], row["our_errors_import"], row["our_errors_forgiven"]),
+                         (1, 2, 1))
+        self.assertEqual(row["forgiven"], "spelling: acaryas / acharyas (1)")
+        self.assertEqual(row["not_recognised"], "one-text: the / nothing (1)")
+        self.assertEqual(pieces([{"sort": "spelling", "settled": "then", "elevenlabs": "than",
+                                  "errors": 1, "held": "then"}], "sort"),
+                         "spelling: then / than (1, held: then is English)")
 
     def test_every_clip_exists_and_is_as_long_as_its_row_says(self):
         built, target = self.built()

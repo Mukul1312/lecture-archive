@@ -14,7 +14,10 @@ What it holds to (plan, section 3):
 - **Refuse, never fall back.** A missing table, an estimate made from other tables, or an estimate
   whose lecture counts are not the tables' stops the load with the reason. No estimate at all is
   not an error: the Overview then says there is no figure and why, with the counts that exist.
-- **One definition of an error.** A stop's error count is the import's (`el_errors`). The marks
+- **One definition of an error.** A stop's error count is what the figure charges (`el_errors`):
+  in tables 0.4 the import's count (`el_errors_import`) less what the "both are right" rules
+  forgive, each forgiven word listed on its stop with its kind and both spellings; in older
+  tables the import's count itself. The marks
   on a stop's words, the confused pairs and the runs come from the cheapest alignment
   (`scripts.word_errors`), which forgives nothing: that is the tables' strict split, `el_wrong`,
   `el_missing` and `el_extra`. `check_strict` holds the two equal on every stop, and the pages
@@ -36,6 +39,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
+from scripts.eval_forgiven import describe as pieces
 from scripts.reaching_words import Reached
 from scripts.reaching_words import fold as fold_word
 from scripts.transcript_accuracy import folded_with_marks, normalise, recognisable
@@ -48,10 +52,18 @@ PACKAGES = REPO / "data/reference/review/packages"
 # The reviewers' listening copies, the files every clip was cut from (`scripts.eval_clips`; a test
 # holds the two equal, as that module needs packages .venv-eval does not have).
 LISTENING = REPO / "data/reference/read-along/audio"
-TABLES_FORMAT = "eval-tables/0.3"
+TABLES_FORMAT = "eval-tables/0.4"
 # Older tables these pages still open when given their folder, and what a reader must know of
-# each. The 0.2 tables of 7 December are kept for the figures the evidence page measured on them.
+# each. The 0.2 tables of 7 December are kept for the figures the evidence page measured on them,
+# the 0.3 tables of 8 December for the figures the "both are right" page measured on them.
+# Tables that record each word a typed fix reaches beyond its stop, which the running text needs.
+REACHED_TABLES = ("eval-tables/0.3", "eval-tables/0.4")
 OLDER_TABLES = {
+    "eval-tables/0.3": "Tables 0.3, kept for the figures measured on them before 9 December 2026. "
+                       "Every difference at a stop answered \"both are right\" is charged there. "
+                       "Tables 0.4 forgive the safe kinds (a spelling, words joined or split, a "
+                       "word written just outside the stop), list the rest, and send 56 stops "
+                       "back to their reviewer.",
     "eval-tables/0.2": "Tables 0.2, kept for the figures measured on them. Here a typed fix's "
                        "words beyond its stop are counted twice where a neighbour settles them "
                        "too, and charged to a text that wrote them just outside the stop. "
@@ -69,7 +81,7 @@ NAMES = {"english": "English", "sanskrit": "Sanskrit", "bengali": "Bengali", "od
          "other": "Other", "mixed": "Mixed", "unknown": "Unknown"}
 COUNTS_IN = {"lecturer": "the lecturer", "not-lecturer": "not the lecturer",
              "timing-in-doubt": "timing in doubt", "not-played": "nobody played it",
-             None: "nothing settled"}
+             "sent-back": "sent back to its reviewer", None: "nothing settled"}
 # How a stop was heard, read across its reviewer's whole answer chain (tables 0.2).
 HEARD = {"own-clip": "its own clip was played",
          "neighbouring-clip": "only inside stop {}'s clip, played past this stop's end by the "
@@ -121,9 +133,21 @@ FIELD_HELP = {
              "clip, or only a neighbouring stop's clip played past this stop's end. A stop nobody "
              "played stays out of the figure.",
     "Counts in": "Where this stop's words go. Only \"the lecturer\" is in the figure.",
-    "ElevenLabs errors (the import's count)": "ElevenLabs's errors at this stop as the figure "
-        "counts them, out of the words that were said. A romanisation a reader accepts, such as "
-        "krishna for kṛṣṇa, is forgiven.",
+    "ElevenLabs errors (charged)": "ElevenLabs's errors at this stop as the figure charges them, "
+        "out of the words that were said: the import's count, which already forgives a "
+        "romanisation a reader accepts (krishna for kṛṣṇa), less what the \"both are right\" "
+        "rules forgive.",
+    "Forgiven": "Errors of the import's count that the \"both are right\" rules forgive here "
+                "(Mukul, 9 December 2026), each with its kind and both spellings, the settled "
+                "one first: a spelling or words joined or split that the verse finder sees as "
+                "the same, a word written just outside the stop (window), or a pair on the word "
+                "list (listed). They are not charged.",
+    "Not recognised, charged": "Differences at a stop answered \"both are right\" that the rule "
+                               "does not recognise, the settled spelling first. They stay "
+                               "charged and are listed for a person to read: one-text is a word "
+                               "in one text only, different another word. A pair marked held "
+                               "is one the rule would forgive but for an ordinary English word "
+                               "on one side (then / than), kept for a reader to judge.",
     "Strict, nothing forgiven": "The same comparison with nothing forgiven, split into words "
         "written wrong, said but missing, and written though nothing was said. The marks on the "
         "texts come from this count, so it can be higher than the import's.",
@@ -164,9 +188,16 @@ FIELD_HELP = {
     "Whole lectures only": "The figure again over only the lectures whose every stop is "
                            "answered, with how many there are. A large difference would mean the "
                            "unfinished lectures pull the figure.",
-    "\"Both are right\" not errors": "A second figure, labelled, in which stops answered \"both "
-        "are right\" are not charged to ElevenLabs, and how many errors that takes off. Which of "
-        "the two is the rate is not decided yet.",
+    "\"Both are right\" not errors": "A second figure, labelled, in which the errors still "
+        "charged at stops answered \"both are right\", after the rules forgive the safe kinds, "
+        "are taken off too, and how many that is.",
+    "Forgiven beside the figure": "Errors of the import's count that the \"both are right\" "
+        "rules forgive in the figure, by kind: spelling, joined or split, written just outside "
+        "the stop (window), and on the word list (listed). They are not charged.",
+    "Not recognised": "Differences at stops answered \"both are right\" that the rule does not "
+                      "recognise: still charged in the figure, and listed on each stop. Held "
+                      "for an English word: pairs the rule would forgive but for an ordinary "
+                      "English word on one side, kept for a reader to judge.",
     "On the owner's trial": "Words in the figure whose answer is one of the owner's trial "
                             "answers, and their share.",
     "Pass mark": "The rate ElevenLabs would have to beat. None has been set.",
@@ -182,8 +213,9 @@ FIELD_HELP = {
     "Stops behind the figure": "The lecturer's settled stops in this language that have an "
                                "ElevenLabs version, in every lecture, and how many of them rest "
                                "on the owner's trial answers.",
-    "Errors, the import's count": "ElevenLabs's errors as the figure counts them, with a "
-                                  "romanisation a reader accepts forgiven.",
+    "Errors charged": "ElevenLabs's errors as the figure charges them: the import's count, with "
+                      "a romanisation a reader accepts forgiven, less what the \"both are "
+                      "right\" rules forgive.",
     "Wrong words": "Words written, but not the word that was said, by the strict count.",
     "Missing words": "Words said but not written, by the strict count.",
     "Invented words": "Words written where nothing was said, by the strict count.",
@@ -230,6 +262,9 @@ CODE_HELP = {
     "not the lecturer": "Someone else's words, noise or singing: outside the figure.",
     "timing in doubt": "Its words may not sit where its clip says: outside the figure.",
     "nothing settled": "No answer has settled what was said: outside the figure.",
+    "sent back to its reviewer": "Answered \"both are right\" where the two texts differ by more "
+                                 "than spelling: sent back to the same reviewer, and outside the "
+                                 "figure until it is answered again.",
     "nobody played it": "No answer shows its audio was played, on its own screen or inside a "
                         "neighbouring stop's clip: outside the figure, and back to its reviewer.",
     # Who answered.
@@ -353,6 +388,10 @@ def load(folder: Path) -> Tables:
     if unexplained:
         raise Refused(f"the tables hold {', '.join(unexplained)}, which the pages cannot explain: "
                       "add each to CODE_HELP in scripts/eval_app/views.py")
+    places = sorted({row["counts_in"] for row in stops} - set(COUNTS_IN))
+    if places:
+        raise Refused(f"the tables count stops in {', '.join(places)}, which the pages do not "
+                      "know: add each to COUNTS_IN in scripts/eval_app/views.py")
 
     estimate, no_estimate = None, None
     if (folder / ESTIMATE).is_file():
@@ -566,6 +605,10 @@ def _outside(entry: dict) -> list[str]:
         doubt = out["timing_in_doubt"]
         lines.append(f"{doubt['stops']:,} stops whose timing is in doubt ({doubt['answered']} "
                      f"answered, {doubt['words']:,} words, {doubt['elevenlabs_errors']} errors)")
+    back = out.get("sent_back", {"stops": 0})
+    if back["stops"]:
+        lines.append(f"{back['stops']:,} stops answered \"both are right\" sent back to their "
+                     f"reviewer ({back['words']:,} words, {back['elevenlabs_errors']} errors)")
     if out["nothing_settled"]["stops"]:
         none = out["nothing_settled"]
         lines.append(f"{none['stops']:,} stops where nothing is settled ({none['unanswered']} "
@@ -636,6 +679,9 @@ def overview(tables: Tables) -> dict:
                 # The figure's own `errors` are what is left; `taken_off` is what was removed.
                 "both_are_right": {**_figure(both["figure_if_not_errors"]),
                                    "stops": both["stops"], "taken_off": both["errors"]},
+                # What the "both are right" rules forgive and leave charged (tables 0.4); an
+                # estimate of older tables has neither.
+                "forgiven": entry.get("forgiven"), "not_recognised": entry.get("not_recognised"),
                 "pass_mark": entry["pass_mark"], "pass_mark_reason": entry["pass_mark_reason"],
                 "outside": _outside(entry), "leaves_out": entry["leaves_out"],
             })
@@ -651,6 +697,7 @@ COVERAGE = (("in_the_figure", "in the figure"),
             ("in_stops_with_nothing_settled", "in stops nobody has settled"),
             ("timing_in_doubt", "timing in doubt"),
             ("not_played", "nobody played them"),
+            ("sent_back", "sent back to their reviewer"),
             ("no_elevenlabs_version", "no ElevenLabs version"),
             ("left_out_as_the_owners_trial", "left out as the owner's trial"))
 
@@ -1173,9 +1220,13 @@ def stop_detail(tables: Tables, stop_key: str, packages: Path = PACKAGES) -> dic
                              else "", None),
         ("Heard", HEARD[row["listening"]].format(row["heard_in_clip_of"]), None),
         ("Counts in", counts, CODE_HELP[counts]),
-        ("ElevenLabs errors (the import's count)",
-         "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words",
+        ("ElevenLabs errors (charged)",
+         "" if row["el_errors"] is None else f"{row['el_errors']} in {row['words_settled']} words"
+         + (f"; the import's count is {row['el_errors_import']}, "
+            f"{row['el_errors_forgiven']} forgiven" if row.get("el_errors_forgiven") else ""),
          None),
+        ("Forgiven", pieces(row.get("forgiven"), "kind"), None),
+        ("Not recognised, charged", pieces(row.get("not_recognised"), "sort"), None),
         ("Strict, nothing forgiven", "" if row["el_wrong"] is None else
          f"{row['el_wrong']} wrong, {row['el_missing']} missing, {row['el_extra']} extra", None),
         ("Published errors (the import's count)",
@@ -1631,7 +1682,7 @@ def _stop_info(row: dict, lecture: str, system: str) -> dict:
             + f"Counts in: {COUNTS_IN[row['counts_in']]}.")
     if errors is not None and row["counts_in"] == "lecturer":
         words = row["words_settled"]
-        help += (f" {SYSTEMS[system]}'s errors here, the import's count: {errors} in "
+        help += (f" {SYSTEMS[system]}'s errors here, as the figure charges them: {errors} in "
                  f"{words} word{'' if words == 1 else 's'}.")
     return {"stop": serial, "key": f"{lecture}/{serial}", "kind": row["kind"],
             "answer": row["answer"], "by": by, "start": row["start"], "end": row["end"],
@@ -1724,10 +1775,10 @@ def _whole_text(tables: Tables, lecture: str, system: str, packages: Path, repo:
            "marks_label": SYSTEMS[system], "items": [], "stops": {}, "flags": [], "unplaced": [],
            "elevenlabs_words": None, "window": {"start": None, "end": None}, "refusal": None}
     schema = tables.manifest["schema"]
-    if schema != TABLES_FORMAT:
+    if schema not in REACHED_TABLES:
         out["refusal"] = (f"These tables are {schema}. The running text shows a word a typed fix "
                           "reaches into a neighbouring stop once, in the stop that owns it, and "
-                          f"only {TABLES_FORMAT} record those words.")
+                          f"only {' and '.join(REACHED_TABLES)} record those words.")
         return out
     try:
         found = transcript_items(tables, lecture, packages)
@@ -2247,7 +2298,8 @@ def _lecture_cell(tables: Tables, lecture: str, language: str, rows: list[dict] 
         click = " Click to open it on the Lecture page at its start."
     cell["help"] = (f"{short}, {language_name}. By the strict alignment, nothing forgiven: "
                     f"{strict_said}: {cell['split']}. The figure's count, which forgives a "
-                    f"romanisation a reader accepts: {figure_said}.{too_few}{trial}{click}")
+                    "romanisation a reader accepts and what the \"both are right\" rules "
+                    f"forgive: {figure_said}.{too_few}{trial}{click}")
     return cell
 
 
@@ -2296,7 +2348,8 @@ def lecture_errors(tables: Tables, clips: Path = CLIPS) -> dict:
                           "rated": len(rated)})
     says = ("Bars: errors per word said by the strict alignment, which forgives nothing. Each "
             "language has its own scale: compare lectures down a column, not across. The tick is "
-            "the figure's count, which forgives a romanisation a reader accepts. Under "
+            "the figure's count, which forgives a romanisation a reader accepts and what the "
+            "\"both are right\" rules forgive. Under "
             f"{minimum} words, counts and no rate, as on the Overview.")
     return {"languages": languages, "rows": rows, "minimum": minimum, "says": says}
 

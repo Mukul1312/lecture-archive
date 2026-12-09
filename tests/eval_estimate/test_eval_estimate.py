@@ -30,14 +30,18 @@ DONE = ("answered", "checked", "settled")
 def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
          counts_in: str | None = "lecturer", state: str = "answered", kind: str = "agreement-sample",
          trial_answer: bool = False, by_id: str = "reviewer-01",
-         answer: str = "confirmed") -> dict:
+         answer: str = "confirmed", forgiven: tuple = (), not_recognised: tuple = ()) -> dict:
     """One row of `stops.jsonl`, holding the columns the estimator reads. Ten seconds a stop.
 
     As in the real table, a stop answered "not the lecturer" settles as empty text: it holds no
-    words, and every word ElevenLabs wrote there is an error of the stop.
+    words, and every word ElevenLabs wrote there is an error of the stop. `errors` is what the
+    figure charges; `forgiven` and `not_recognised` are (kind or sort, errors) pairs, a third
+    item naming the English word that held a piece, and the import's count is the charged errors
+    and the forgiven ones together (tables 0.4).
     """
     settled = counts_in is not None
     heard = 0 if counts_in == "not-lecturer" else words
+    taken_off = sum(n for _, n in forgiven)
     return {"lecture": lecture, "stop": f"{serial:04d}", "kind": kind, "language": language,
             "counted_as": language, "start": 10.0 * serial, "end": 10.0 * serial + 5,
             "state": state if settled else ("open" if state == "answered" else state),
@@ -47,7 +51,14 @@ def stop(lecture: str, serial: int, language: str, words: int, errors: int, *,
             "trial_answer": trial_answer if settled else None,
             "settled": "x" if settled else None, "words_asked": heard if settled else words,
             "words_settled": heard if settled else None,
-            "el_errors": errors if settled else None}
+            "el_errors": errors if settled else None,
+            "el_errors_import": errors + taken_off if settled else None,
+            "el_errors_forgiven": taken_off if settled else None,
+            "forgiven": [{"kind": kind, "settled": "a", "elevenlabs": "b", "errors": n}
+                         for kind, n in forgiven] if settled else None,
+            "not_recognised": [{"sort": sort, "settled": "a", "elevenlabs": "b", "errors": n,
+                                "held": held[0] if held else None}
+                               for sort, n, *held in not_recognised] if settled else None}
 
 
 def lecture_of(name: str, language: str, pieces: list[tuple[int, int]], **more) -> list[dict]:
@@ -56,7 +67,8 @@ def lecture_of(name: str, language: str, pieces: list[tuple[int, int]], **more) 
             for k, (words, errors) in enumerate(pieces)]
 
 
-def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | None = None) -> dict:
+def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | None = None,
+                word_list: dict | None = None) -> dict:
     """The four tables as `read_tables` returns them, added up from stop rows as the build does."""
     unasked = unasked or {}
     lectures = []
@@ -69,6 +81,7 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
             lecturer = [row for row in settled if row["counts_in"] == "lecturer"]
             elsewhere = [row for row in settled if row["counts_in"] == "not-lecturer"]
             doubted = [row for row in rows if row["timing_in_doubt"]]
+            sent = [row for row in settled if row["counts_in"] == "sent-back"]
             total = lambda chosen, field: sum(row[field] or 0 for row in chosen)
             gap = unasked.get((name, language), 0)
             words_total = total(rows, "words_asked") + gap
@@ -88,6 +101,9 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
                 "lecturer_words": total(lecturer, "words_settled"),
                 "lecturer_el_words": total(lecturer, "words_settled"),
                 "lecturer_el_errors": total(lecturer, "el_errors"),
+                "lecturer_el_errors_import": total(lecturer, "el_errors_import"),
+                "lecturer_el_forgiven": total(lecturer, "el_errors_forgiven"),
+                "sent_back_stops": len(sent), "sent_back_words": total(sent, "words_settled"),
                 "lecturer_words_owner_trial": total(
                     [row for row in lecturer if row["trial_answer"]], "words_settled"),
                 "trial": True})
@@ -95,6 +111,8 @@ def tables_from(stops: list[dict], unasked: dict | None = None, rules: dict | No
                 "rules": {"unknown_stops_counted_as_heard": True,
                           "trial_ids": ["owner-a"], "trial_ids_confirmed": False,
                           "minimum_words_for_a_rate": 100, **(rules or {})},
+                "inputs": {"word_list": word_list or {"file": "forgiven-words.json", "version": 1,
+                                                      "sha256": "0" * 64, "entries": 0}},
                 "rows": {"stops": len(stops), "lectures": len(lectures)}}
     return {"stops": stops, "lectures": lectures, "manifest": manifest,
             "hashes": {name: "0" * 64 for name in ("stops.jsonl", "lectures.jsonl",
@@ -108,7 +126,8 @@ def language(result: dict, name: str) -> dict:
 def run(stops: list[dict], **more) -> dict:
     options = {"owner_trial": "count", "claim": "these-lectures", "now": NOW}
     unasked, rules = more.pop("unasked", None), more.pop("rules", None)
-    return estimate(tables_from(stops, unasked, rules), **{**options, **more})
+    word_list = more.pop("word_list", None)
+    return estimate(tables_from(stops, unasked, rules, word_list), **{**options, **more})
 
 
 # Six lectures of 400 English words each, at 2, 3, 4, 5, 6 and 10 errors in a hundred.
@@ -331,6 +350,58 @@ class OutsideTheFigure(unittest.TestCase):
         self.assertIn("600 words", said)
         self.assertIn("not the lecturer", said)
         self.assertIn("neither text", said)
+
+
+class Forgiven(unittest.TestCase):
+    """What the figure forgives under the "both are right" rules stands beside it, by kind, and
+    the stops sent back to their reviewer sit outside it in their own count (plan 2l, rules 1, 3
+    and 7, 9 December 2026)."""
+
+    def stops(self) -> list[dict]:
+        both = {"answer": "both-right", "kind": "word-disagreement"}
+        return six_english() + [
+            stop("lecture-1", 60, "english", 3, 0, forgiven=(("spelling", 1), ("window", 1)),
+                 **both),
+            stop("lecture-2", 61, "english", 2, 1, forgiven=(("joined", 2),),
+                 not_recognised=(("one-text", 1),), **both),
+            stop("lecture-3", 62, "english", 1, 0, forgiven=(("listed", 1),),
+                 answer="chose-version")]
+
+    def test_the_figure_charges_what_is_left_and_the_forgiven_stand_beside_it_by_kind(self):
+        entry = language(run(self.stops()), "english")
+        self.assertAlmostEqual(entry["figure"]["rate"], 121 / 2406)
+        self.assertEqual(entry["forgiven"], {"stops": 3, "errors": 5, "spelling": 1,
+                                             "joined": 2, "window": 1, "listed": 1})
+        self.assertEqual(entry["not_recognised"], {"stops": 1, "errors": 1, "held": 0})
+
+    def test_pairs_held_for_an_english_word_are_counted_among_the_not_recognised(self):
+        stops = six_english() + [stop("lecture-1", 70, "english", 2, 2, answer="both-right",
+                                      kind="word-disagreement",
+                                      not_recognised=(("spelling", 1, "then"), ("one-text", 1)))]
+        entry = language(run(stops), "english")
+        self.assertEqual(entry["not_recognised"], {"stops": 1, "errors": 2, "held": 1})
+
+    def test_a_stop_sent_back_is_left_out_and_counted_beside_the_figure(self):
+        stops = six_english() + [stop("lecture-1", 93, "english", 4, 2, counts_in="sent-back",
+                                      answer="both-right", kind="word-disagreement")]
+        entry = language(run(stops), "english")
+        self.assertAlmostEqual(entry["figure"]["rate"], 120 / 2400)
+        self.assertEqual(entry["outside_the_figure"]["sent_back"],
+                         {"stops": 1, "words": 4, "elevenlabs_errors": 2})
+        self.assertEqual(entry["words"]["sent_back"], 4)
+        self.assertIn("sent back", " ".join(entry["leaves_out"]))
+
+    def test_a_stop_whose_forgiven_errors_do_not_add_up_is_refused(self):
+        rows = self.stops()
+        rows[-1]["el_errors_import"] = 5
+        with self.assertRaisesRegex(ValueError, "refused.*forgiven"):
+            run(rows)
+
+    def test_the_word_list_version_used_is_named_in_the_estimate(self):
+        listed = {"file": "forgiven-words.json", "version": 4, "sha256": "1" * 64, "entries": 7}
+        result = run(self.stops(), word_list=listed)
+        self.assertEqual(result["rules"]["word_list"], listed)
+        self.assertIn("word list", result["rules"]["error"])
 
 
 class BothAreRight(unittest.TestCase):

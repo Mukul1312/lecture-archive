@@ -1,0 +1,7 @@
+{
+ "schema": "forgiven-words/1",
+ "version": 1,
+ "about": "Spellings of one word accepted as the same, forgiven at every stop of the review figures and labelled `listed` (plan of 29 November 2026, section 2l, rules 4 and 5). The bake-off scorer does not read this list. An entry goes on only if the verse finder (scripts.verse_match.skeleton) sees its spellings as the same, neither is an ordinary English word, the word appears in at least 2 of the 100 published lectures, and a supervisor or the owner accepts it: each entry records `accepted_by` (a role or reviewer id, never a real name: the repository is public), `accepted_on` and `evidence`, and a removal goes to `removed` the same way. Raise `version` with every change; each set of tables names the version it used. Version 1 is empty: the entries are a later step.",
+ "entries": [],
+ "removed": []
+}

@@ -10,9 +10,14 @@ have no default, because both are Mukul's decisions and a figure made under a gu
 look like any other.
 
 **The rate.** ElevenLabs's errors over the words that were said, added up over lectures: total
-errors over total words, never an average of lecture rates. An error is the import's count
-(`el_errors`): wrong, missing and extra words, with a romanisation a reader accepts forgiven.
-English, Sanskrit and Bengali each have their own figure and nothing adds them together.
+errors over total words, never an average of lecture rates. An error is what the tables charge
+(`el_errors`, tables 0.4): the import's count of wrong, missing and extra words, with a
+romanisation a reader accepts forgiven, less what the "both are right" rules forgive (plan
+section 2l: spelling, joined words and windows at a "both fine" stop where the verse finder
+sees both spellings as the same, and the word list at every stop). Each language gives the
+forgiven errors by kind beside its figure, and the differences charged at "both fine" stops that
+the rule does not recognise. English, Sanskrit and Bengali each have their own figure and
+nothing adds them together.
 
 **What feeds it.** A stop whose `counts_in` is `lecturer` and which holds ElevenLabs's version.
 Every stop that was asked had chance 1 of being heard, so no stop is weighted. That is true only
@@ -22,8 +27,9 @@ stop's chance.
 
 **What stays outside, as counts.** Stops answered "not the lecturer"; stops whose timing is in
 doubt; stops with no record that their audio was played (`counts_in` `not-played`, Mukul,
-8 December 2026); words no stop asks about; stops where nothing is settled. None is counted as
-right. A `counts_in` this estimator does not know is refused, never taken as the lecturer's.
+8 December 2026); "both fine" stops sent back to their reviewer (`sent-back`, plan section 2l,
+rule 7); words no stop asks about; stops where nothing is settled. None is counted as right. A
+`counts_in` this estimator does not know is refused, never taken as the lecturer's.
 
 **A lecture answered in part** counts for the words a person heard in it and no more. It is not
 scaled up to its full length: the answered stops are the first part of the tape, or the tape
@@ -45,12 +51,12 @@ would move had other lectures of the same kind been reviewed. It is not a statem
 archive, because these lectures were not drawn from it at random. It knows nothing of reviewer
 error, which nobody has measured.
 
-**"Both are right" is charged as an error, and shown apart.** The import settles such a stop as
-the published words, so ElevenLabs's own wording there (`Chaitanya` for `Caitanya`, `All right`
-for `Alright`) is an error of the stop although its reviewer accepted it. The figure keeps the
-import's count, because the evaluation has one definition of an error. Each language also says
-how many of its errors come from these stops and gives the same figure with them taken off,
-labelled. Which of the two is the rate is Mukul's decision (which spellings count as equal).
+**"Both are right": what the rules do not forgive is charged, and shown apart.** The import
+settles such a stop as the published words, so ElevenLabs's own wording there is an error of the
+stop although its reviewer accepted it. Since tables 0.4 the rules Mukul decided on 9 December
+2026 forgive the safe kinds there; what is left stays in the figure. Each language says how many
+errors are still charged at these stops and gives the same figure with them taken off too,
+labelled, so the cost of the rules' caution can be read.
 
 **Each lecture's pull.** A lecture row gives the rate without that lecture, so a reader can see
 which lectures move the figure and by how much.
@@ -71,6 +77,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
+from scripts.eval_forgiven import KINDS as FORGIVEN_KINDS
 from scripts.eval_tables import DONE, EVAL, FORMAT as TABLES_FORMAT, code_sha256
 from scripts.review_import import LANGUAGES, MIN_WORDS
 from scripts.review_package import AGREEMENT_EVERY, MIN_AGREEMENT, REPO
@@ -272,7 +279,9 @@ def check_asked_whole(lecture: str, stops: list[dict]) -> None:
 
 # Per lecture and language: what the stop rows must add up to in `lectures.jsonl`.
 ADDS_UP = ("stops_total", "words_heard", "lecturer_el_words", "lecturer_el_errors",
-           "not_lecturer_stops", "timing_in_doubt_stops", "timing_in_doubt_words")
+           "lecturer_el_errors_import", "lecturer_el_forgiven", "not_lecturer_stops",
+           "timing_in_doubt_stops", "timing_in_doubt_words", "sent_back_stops",
+           "sent_back_words")
 
 
 def check_adds_up(stops: list[dict], lectures: list[dict]) -> None:
@@ -288,9 +297,22 @@ def check_adds_up(stops: list[dict], lectures: list[dict]) -> None:
         tally["timing_in_doubt_stops"] += bool(row["timing_in_doubt"])
         tally["timing_in_doubt_words"] += (row["words_settled"] or 0) if row["timing_in_doubt"] else 0
         tally["not_lecturer_stops"] += settled and row["counts_in"] == "not-lecturer"
+        if settled and row["counts_in"] == "sent-back":
+            tally["sent_back_stops"] += 1
+            tally["sent_back_words"] += row["words_settled"]
+        if settled and row["el_errors"] is not None:
+            forgiven = sum(piece["errors"] for piece in row["forgiven"])
+            if (row["el_errors_import"] - row["el_errors_forgiven"] != row["el_errors"]
+                    or forgiven != row["el_errors_forgiven"]):
+                raise ValueError(f"refused - {row['lecture']} stop {row['stop']}: the import's "
+                                 f"{row['el_errors_import']} errors less the "
+                                 f"{row['el_errors_forgiven']} forgiven (pieces: {forgiven}) "
+                                 f"are not the {row['el_errors']} charged")
         if settled and row["counts_in"] == "lecturer" and row["el_errors"] is not None:
             tally["lecturer_el_words"] += row["words_settled"]
             tally["lecturer_el_errors"] += row["el_errors"]
+            tally["lecturer_el_errors_import"] += row["el_errors_import"]
+            tally["lecturer_el_forgiven"] += row["el_errors_forgiven"]
     theirs = {(row["lecture"], row["language"]): row for row in lectures}
     for key in sorted(set(mine) - set(theirs)):
         raise ValueError(f"refused - {key[0]}: the stop table has {key[1]} stops and the "
@@ -363,6 +385,13 @@ def leaves_out(name: str, words: dict, outside: dict, part: list[dict], owner_tr
             "have no record that their audio was played: nothing played on their own screen in "
             "any answer, and they lie in no clip of the stop answered just before that played "
             "far enough to reach them. They are left out, to go back to the same reviewer.")
+    back = outside["sent_back"]
+    if back["stops"]:
+        said.append(
+            f"{plural(back['stops'], 'stop')} ({plural(back['words'], 'word')} settled) "
+            f"{'was' if back['stops'] == 1 else 'were'} answered \"both are right\" where the two "
+            "texts differ by more than spelling. They are sent back to the same reviewer and "
+            "left out until answered again.")
     if words["no_elevenlabs_version"]:
         said.append(f"{plural(words['no_elevenlabs_version'], 'word')} were heard in stops that "
                     "show no ElevenLabs version, so ElevenLabs is not compared there.")
@@ -412,11 +441,15 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
         both = {"stops": 0, "stops_charging_an_error": 0, "errors": 0}
         words = dict.fromkeys(("in_the_lectures", "in_the_figure", "in_the_figure_from_the_owners_trial",
                                "no_elevenlabs_version", "timing_in_doubt", "not_played",
+                               "sent_back",
                                "in_stops_with_nothing_settled", "left_out_as_the_owners_trial",
                                "no_stop_asks_about"), 0)
         elsewhere = {"stops": 0, "elevenlabs_words": 0}
         doubt = {"stops": 0, "answered": 0, "words": 0, "elevenlabs_errors": 0}
         unheard = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
+        back = {"stops": 0, "words": 0, "elevenlabs_errors": 0}
+        forgiven = dict.fromkeys(("stops", "errors", *FORGIVEN_KINDS), 0)
+        unrecognised = {"stops": 0, "errors": 0, "held": 0}
         nothing = {"stops": 0, "unanswered": 0, "answered_without_text": 0}
         for row in rows:
             mine = [stop for stop in by_lecture.get(row["lecture"], [])
@@ -445,6 +478,11 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                 elif stop["counts_in"] == "not-lecturer":
                     elsewhere["stops"] += 1
                     elsewhere["elevenlabs_words"] += stop["el_errors"] or 0
+                elif stop["counts_in"] == "sent-back":
+                    words["sent_back"] += settled
+                    back["stops"] += 1
+                    back["words"] += settled
+                    back["elevenlabs_errors"] += stop["el_errors"] or 0
                 elif stop["counts_in"] != "lecturer":
                     raise ValueError(f"refused - {stop['lecture']} stop {stop['stop']} counts in "
                                      f"{stop['counts_in']!r}, which this estimator does not know; "
@@ -454,6 +492,15 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
                 else:
                     errors += stop["el_errors"]
                     heard += settled
+                    forgiven["stops"] += stop["el_errors_forgiven"] > 0
+                    forgiven["errors"] += stop["el_errors_forgiven"]
+                    for piece in stop["forgiven"]:
+                        forgiven[piece["kind"]] += piece["errors"]
+                    left = sum(piece["errors"] for piece in stop["not_recognised"])
+                    unrecognised["stops"] += left > 0
+                    unrecognised["errors"] += left
+                    unrecognised["held"] += sum(piece["errors"] for piece in stop["not_recognised"]
+                                                if piece["held"])
                     if stop["answer"] == "both-right":
                         accepted += stop["el_errors"]
                         both["stops"] += 1
@@ -500,9 +547,10 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             row["rate_without_it"] = (round((figure["errors"] - row["errors"]) / rest, 4)
                                       if figure["rate"] is not None and rest >= MIN_WORDS else None)
         outside = {"not_the_lecturer": elsewhere, "timing_in_doubt": doubt,
-                   "not_played": unheard, "nothing_settled": nothing}
+                   "not_played": unheard, "sent_back": back, "nothing_settled": nothing}
         entries.append({
             "language": name, "figure": figure, "whole_lectures_only": whole_only,
+            "forgiven": forgiven, "not_recognised": unrecognised,
             "answered_both_are_right": {**both, "figure_if_not_errors": if_accepted},
             "pass_mark": None, "pass_mark_reason": NO_PASS_MARK.get(name, PASS_MARK_NOT_SET),
             "words": words, "outside_the_figure": outside,
@@ -510,6 +558,7 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             "lectures": lectures})
 
     rules = manifest.get("rules", {})
+    word_list = manifest.get("inputs", {}).get("word_list")
     return {
         "schema": FORMAT, "export": manifest.get("export"), "trial": manifest.get("trial"),
         "made_at": now,
@@ -520,8 +569,12 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             "unknown_stops_counted_as_heard": rules.get("unknown_stops_counted_as_heard"),
             "trial_ids": rules.get("trial_ids"),
             "trial_ids_confirmed": rules.get("trial_ids_confirmed"),
-            "error": "the import's count (el_errors): wrong, missing and extra words, with a "
-                     "romanisation a reader accepts forgiven",
+            "error": "what the tables charge (el_errors): the import's count of wrong, missing "
+                     "and extra words, with a romanisation a reader accepts forgiven, less what "
+                     "the 'both are right' rules forgive (plan section 2l): spelling, joined "
+                     "words and windows at 'both fine' stops where the verse finder sees both "
+                     "spellings as the same, and the word list at every stop",
+            "word_list": word_list,
             "rate": "total errors over total words said, added up over lectures; each stop "
                     "counts once and no lecture is scaled up",
             "interval": "the lecture is the unit; spread by leaving each lecture out in turn; "
@@ -537,12 +590,19 @@ def estimate(tables: dict, *, owner_trial: str, claim: str, check: list[dict] | 
             "part_answered_lectures": "A lecture answered in part counts for the words heard in "
                                       "it and is not scaled up. whole_lectures_only is the same "
                                       "figure without those lectures.",
+            "forgiven": "Errors of the import's count that the 'both are right' rules forgive in "
+                        "the figure, by kind: spelling, joined, window, listed. Not charged.",
+            "not_recognised": "Differences at 'both fine' stops the rule does not recognise: "
+                              "charged, and listed on each stop for a person to read. held is "
+                              "the part the rule would forgive but for an ordinary English word "
+                              "on one side (the English guard).",
             "answered_both_are_right": "At a stop answered \"both are right\" the import settles "
                                        "the published words, so ElevenLabs's own wording there "
                                        "is counted as an error although the reviewer accepted "
-                                       "it. figure counts those errors. figure_if_not_errors is "
-                                       "the same figure with them taken off and nothing else "
-                                       "changed. Which one is the rate is Mukul's decision."},
+                                       "it. The rules forgive the safe kinds; errors is what "
+                                       "is still charged there. figure_if_not_errors is the "
+                                       "same figure with those taken off too and nothing else "
+                                       "changed."},
         "interval_check": check,
         "languages": entries}
 
