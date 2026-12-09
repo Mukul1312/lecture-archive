@@ -7,7 +7,8 @@ differently, although the reviewer accepted it. Section 2f of
 forward unchanged: on tables 0.3, 103 English stops add 162 ElevenLabs errors to the figure,
 393 Sanskrit stops add 126 and 26 Bengali stops add 5. This page asks how the two versions
 actually differ at those stops, and gives each language's figure under each rule that could be
-adopted. It decides nothing: the rule is Mukul's.
+adopted. The page itself decides nothing: the rule is Mukul's, and he decided it on the same
+day, after reading it ([Decided](#decided-9-december-2026)).
 
 **What was measured.** The export `2026-12-07T161906Z`, tables `eval-tables/0.3`, under the 0.3
 estimate's decisions: stops labelled `unknown` counted under the language heard, the owner's
@@ -113,6 +114,53 @@ hold more than one kind, so the stops in a column add up to more than its total.
 
 The labelled pairs in the [appendix](#appendix-every-stop-read) are a first list for the table of
 equal spellings that ADR-0017 left open.
+
+## Decided, 9 December 2026
+
+Mukul answered in five rounds of questions. His answers go beyond the five rules above: D, with
+the spelling rule made stricter, and a word list forgiven at every stop. The full record, with
+what is still to build, is in `docs/plan-evaluation-dashboard-2026-11-29.md`, at the end of
+section 2l. **Nothing is built yet**; the figures below were computed in memory, as in
+[section 4](#4-the-rules-and-each-languages-figure).
+
+1. **Forgiven means recognised.** Each forgiven word keeps its kind and both its spellings, and
+   is counted per lecture and language beside the figure.
+2. **At a "both fine" stop, a rule in code forgives spelling and joined or split words, only where
+   the verse finder sees both spellings as the same.**
+   - Vowel changes such as `bīja / beja` and `mumukṣu / mumukhyo` are left out.
+   - The verse-finder test keeps out pairs such as `jīveta yāvata / jivetajavata`, where `y` is
+     written as `j`. Forgiving those could hide a difference that finding a verse relies on.
+   - A difference the rule does not recognise stays charged and is listed for a person to read.
+     From these readings that is 30 errors: English 14, Sanskrit 15, Bengali 1.
+3. **A word list of accepted spellings is forgiven at every stop, whatever the answer,** in the
+   review figures only.
+   - It starts from the archive's 100 key terms, each with every spelling of it in the 100
+     published transcripts, plus six pairs from these readings: `cetana / chetana`, `mahājana /
+     maha jana`, `vikacita / vikachita`, `bona fide / bonafide`, `alright / all right`, `mad man
+     / madman`.
+   - Look-alikes that are other words are kept out: an English `may` is not a Sanskrit `māyā`.
+   - `sraddha` becomes two entries, `śrāddha` (the rite) and `śraddhā` (faith).
+4. **A pair goes on the list only if all four hold:** the verse finder sees both spellings as
+   the same; neither is an ordinary English word; the word appears in at least 2 of the 100
+   published lectures; and a supervisor or Mukul accepts it, with who, when and the evidence
+   recorded. Each set of figures names the list version it used.
+5. **Words written just outside the stop are forgiven now, labelled `window`.** The stop edges
+   are fixed later, at every stop.
+6. **The 56 stops that differ by more than spelling go back to the same reviewer,** and sit out
+   of the figure until answered again.
+
+| Rule | English | Sanskrit | Bengali |
+|---|---|---|---|
+| A. Today | 5.41% (3.16 to 9.28%), 1,269 / 23,442 | 29.97% (23.98 to 37.46%), 529 / 1,765 | 22.16% (14.77 to 33.24%), 148 / 668 |
+| **Decided** | **4.77% (2.52 to 9.04%), 1,116 / 23,382** | **24.08% (18.17 to 31.90%), 417 / 1,732** | **21.56% (14.31 to 32.46%), 144 / 668** |
+| D, for comparison | 4.73% (2.49 to 9.00%), 1,107 / 23,382 | 23.27% (17.20 to 31.48%), 403 / 1,732 | 21.41% (13.99 to 32.75%), 143 / 668 |
+
+- **The decided figure sits just above D.** The verse-finder test leaves 30 errors charged, and
+  the word list forgives 6 that D charges, at stops not answered "both fine".
+- **The word list moves today's figures little.** It forgives 26 errors, 24 of them `Caitanya /
+  Chaitanya`, and 20 of those sit at "both fine" stops that are forgiven anyway. Its value is the
+  next export, and consistency: the published transcripts write `Caitanya` 273 times and
+  `Chaitanya` 43, `bhajana` 93 and `bhajan` 58, `all right` 125 and `alright` 102.
 
 ## 1. What a reviewer was asked
 

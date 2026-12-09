@@ -142,10 +142,11 @@ Ordered so that each step is small and needs the least of anyone's time.
 - **Whether a second, disfluency-forgiving figure is published** beside the strict one.
 - **Whether some stops may be reviewed twice.** The requirements say no stop is reviewed twice
   and one answer is accepted. Reviewer agreement cannot be measured under that rule.
-- **Which spellings count as equal.** Open since ADR-0017. The "both are right" answers already
-  given are labelled examples to build the table from. On 9 December 2026 all 191 such stops
-  that charge ElevenLabs an error were read and sorted, with each language's figure under five
-  rules ([the page](both-are-right-2026-12-09.md)).
+- **Which spellings count as equal.** Open since ADR-0017, and **decided on 9 December 2026.** All
+  191 "both are right" stops that charge ElevenLabs an error were read and sorted, with each
+  language's figure under five rules. Mukul then chose a rule guarded by the verse finder at
+  "both fine" stops, and a word list forgiven at every stop, with four conditions for an entry
+  ([the page](both-are-right-2026-12-09.md#decided-9-december-2026)). Not built yet.
 - **Which answers count as real.** The team is reviewing in the app's development project, and
   the import marks every answer from it as a trial.
 
@@ -195,5 +196,6 @@ Ordered so that each step is small and needs the least of anyone's time.
   added 9 December 2026. All 191 "both fine" stops that charge ElevenLabs an error, read and
   sorted. 72 to 100% of those errors are spelling, joining or a word ElevenLabs wrote just
   outside the stop; the rest differ by more than spelling. Each language's figure under five
-  rules, from English 4.72% to 5.41% and Sanskrit 22.83% to 29.97%. Measured on this
-  repository's tables; no outside sources.
+  rules, from English 4.72% to 5.41% and Sanskrit 22.83% to 29.97%. Mukul's decision, the same
+  day, gives English 4.77% and Sanskrit 24.08%. Measured on this repository's tables; no outside
+  sources.

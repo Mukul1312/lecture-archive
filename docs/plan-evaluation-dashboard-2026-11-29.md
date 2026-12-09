@@ -1247,8 +1247,9 @@ The estimator, run again in memory:
 | Bengali | 22.31%, 149 / 668 | 22.16%, 148 / 668 |
 
 The evidence page's subtraction said about 5.42%. "Both are right" is unchanged: 103 English
-stops and 162 errors, still Mukul's to decide (2f). The English figure is still not quoted
-outside this project. It is a trial export, and the routes below remain.
+stops and 162 errors, still Mukul's to decide (2f); he decided it on 9 December, at the end of
+this section. The English figure is still not quoted outside this project. It is a trial export,
+and the routes below remain.
 
 **What this does not fix.**
 
@@ -1318,6 +1319,107 @@ answers:**
 - **The panel does not show what was typed.** It shows the text as counted, so the reviewer's
   "anything of mine" is not on it. Only the transcript line shows those words, under #0040 and
   #0186. Showing a reached word once, in the stop that owns it, is slice 2's.
+
+### 9 December 2026: "both are right" decided
+
+**Decided by Mukul in five rounds of questions, after all 191 "both fine" stops that charge an
+error were read** (`research/docs/evaluation/both-are-right-2026-12-09.md`). **Nothing is built
+yet.** The tables are still 0.3 and the app still shows 5.41%. The figures below were computed
+in memory, from the page's readings of the stops.
+
+**The rules.**
+
+1. **Forgiven means recognised.** Nothing is forgiven silently.
+   - Each forgiven word keeps its kind (`spelling`, `joined`, `window` or `listed`) and both its
+     spellings.
+   - It is counted per lecture and language, and the count stands beside the figure.
+2. **At a "both fine" stop, a rule in code forgives the safe kinds,** spelling and words joined
+   or split, and only where the verse finder (`scripts.verse_match.skeleton`) sees both
+   spellings as the same.
+   - Vowel changes are left out: `bīja / beja`, `mumukṣu / mumukhyo`, `nāre / nari`,
+     `kripa / krupa`, `ahaituki / ahetuki`.
+   - The verse-finder test answers Mukul's concern that forgiving such words could make verses
+     harder to find. It keeps out `jīveta yāvata / jivetajavata` (`y` against `j`), `manava /
+     manavah` (a final `h`) and `jagat / jagad`. Of the 87 pairs read or found, 71 look the same
+     to it (121 of 141 times) and 16 do not.
+   - It is built test-first from the page's readings. It must recognise them, and must forgive
+     none of the 74 errors in "the rest" (rule 7).
+3. **A difference the rule does not recognise stays charged, and is listed** as "both fine, not
+   recognised", with both spellings, for a person to read.
+   - From the readings, 30 spelling and joined errors stay charged this way: English 14,
+     Sanskrit 15, Bengali 1. The exact list comes out when the rule is built.
+   - The vowel changes among them are 4 Sanskrit errors: BG 3.37 stop 0480, Cc. Ādi 7.114 stops
+     0192 and 0197, and Cc. Ādi 3.19-21 stop 0800. Two more stops hold one, Arrival address 0065
+     (`kripa / krupa`) and Cc. Ādi 7.114 0202, but they also differ by more than spelling and go
+     back with "the rest".
+   - A reader may accept a pair from this list onto the word list (rule 4), under rule 5.
+4. **A word list of accepted spellings is forgiven at every stop, whatever the answer.** Mukul
+   asked for "a group of words which can be forgiven at any point of time".
+   - **Review figures only.** The bake-off scorer (`scripts/transcript_accuracy`) is not changed,
+     so no earlier figure moves.
+   - **Each word it forgives is labelled `listed`.**
+   - **It starts from a draft:** the archive's 100 key terms (`data/reference/keyterms-100.txt`,
+     hyphenated ones split, 101 words), each with every spelling of it in the 100 published
+     transcripts. 38 have a published spelling that is charged today and 63 do not.
+   - **Six pairs from the reviews** are added: `cetana / chetana`, `mahājana / maha jana`,
+     `vikacita / vikachita`, `bona fide / bonafide`, `alright / all right`, `mad man / madman`.
+   - **Removed as other words that only look alike:** `may` (matched to `māyā`), `bed` (`Veda`),
+     `bābā` (`bhāva`), `sang` and `saṅgha` (`saṅga`), `bhagavattā`, `seeks`, `we'd`. Mukul: an
+     English `may` and a Sanskrit `māyā` are different words.
+   - **`sraddha` becomes two entries,** `śrāddha` (the rite) and `śraddhā` (faith), because an
+     entry names one word.
+5. **A pair goes on the list only if all four hold** (Mukul chose all four):
+   1. the verse finder sees both spellings as the same;
+   2. neither is an ordinary English word. An English word list warns and the person decides.
+      The verse finder cannot catch this: to it `may` and `māyā` are both `m`. This needs a
+      public English word list in the repository, its licence checked first;
+   3. the word appears in at least 2 of the 100 published lectures;
+   4. a supervisor or Mukul accepts it, and the entry records who, when and the evidence (times,
+      lectures, the verse finder's result). Removing an entry is recorded the same way.
+
+   Each set of figures names the list version it used, in the tables' manifest, as the text
+   normalisation is recorded now.
+6. **Window errors are forgiven now, labelled `window`.** A text wrote the word just outside the
+   stop: ElevenLabs wrote `Krishna prema`, and `prema` fell after the stop's end. English 9,
+   Sanskrit 46, Bengali 3. The stop edges are fixed later, at every stop, and that fix replaces
+   the label.
+7. **"The rest" goes back to the same reviewer.**
+   - These are the 56 "both fine" stops whose texts differ by more than spelling: 38 English and
+     18 Sanskrit, 93 words, 74 errors.
+   - Until they are answered again they sit out of the figure, in their own count, like the
+     stops missing a language.
+   - They were answered by Mukul (trial) 20, reviewer-06 25, reviewer-02 6, reviewer-04 4 and
+     reviewer-01 1.
+
+**The figures, in memory, on tables 0.3.** Rate, 95% interval, errors over words. A TRIAL export.
+
+| Rule | English | Sanskrit | Bengali |
+|---|---|---|---|
+| Today: every difference charged | 5.41% (3.16 to 9.28%), 1,269 / 23,442 | 29.97% (23.98 to 37.46%), 529 / 1,765 | 22.16% (14.77 to 33.24%), 148 / 668 |
+| **The rules above** | **4.77% (2.52 to 9.04%), 1,116 / 23,382** | **24.08% (18.17 to 31.90%), 417 / 1,732** | **21.56% (14.31 to 32.46%), 144 / 668** |
+| Every spelling read forgiven, no verse-finder test, no list (rule D on the page) | 4.73% (2.49 to 9.00%), 1,107 / 23,382 | 23.27% (17.20 to 31.48%), 403 / 1,732 | 21.41% (13.99 to 32.75%), 143 / 668 |
+| Not chosen: the rule only suggests list entries | 5.08% (2.86 to 9.01%), 1,187 / 23,382 | 25.40% (19.52 to 33.06%), 440 / 1,732 | 21.71% (14.37 to 32.79%), 145 / 668 |
+
+- **The list barely moves today's figures.** It forgives 26 errors, 24 of them `Caitanya /
+  Chaitanya`, and 20 of the 26 sit at "both fine" stops that are forgiven anyway. Only
+  one-for-one word pairs were counted.
+- **Its value is the next export, and consistency.** The published transcripts spell one word
+  many ways: `Kṛṣṇa` 3,227 times and `Krishna` 634, `Caitanya` 273 and `Chaitanya` 43,
+  `bhajana` 93 and `bhajan` 58, `Ṭhākura` 140 and `Thakur` 24. English too: `bona fide` 106 and
+  `bonafide` 30, `all right` 125 and `alright` 102. Whether ElevenLabs is charged depends on
+  which spelling that transcript happened to use.
+- **The English figure is still not quoted outside this project.**
+
+**To build, each a separate step with Mukul's OK, tests first:**
+
+1. the rule, the list file with each entry's record, and the labels and counts in the tables, as
+   a new tables version, the way 0.3 was;
+2. the English word list, after its licence is checked;
+3. a "sent back to you" list of the 56 stops. It belongs in the review app, and
+   `review-assistance` is not changed from here (§3 rule 13).
+
+**A separate discussion, not started here:** Mukul noted that the corpus could become a
+repository of its own, with a retrieval (RAG) system.
 
 ## 2m. Update, 8 December 2026: Step 4, slice 2, the lecture as running text (build chat)
 
@@ -2508,8 +2610,8 @@ A realistic first day is slices 0 to 5.
 - **Which answers are real.** Needs the review app's list of ids.
 - **Who looks at the screens.** Everything here is for the owner, on this machine.
 - **Clip format and how much disk it may take**, once slice 3 measures it.
-- Still open from the research: the disfluency-forgiving second figure; which spellings count as
-  equal; whether some stops may be reviewed twice.
+- Still open from the research: the disfluency-forgiving second figure; whether some stops may
+  be reviewed twice. Which spellings count as equal was decided on 9 December 2026 (end of 2l).
 
 ## 12. What this plan does not cover
 
